@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kabuki omics atlas</title>
+<meta name="description" content="Gene expression in Kabuki syndrome patients, cell models and mice. Public RNA-seq and single-cell RNA-seq data on KMT2D and KDM6A, processed and compared gene by gene.">
+<meta property="og:title" content="Kabuki omics atlas">
+<meta property="og:description" content="Gene expression in Kabuki syndrome patients, cell models and mice. Public RNA-seq and single-cell RNA-seq data on KMT2D and KDM6A, processed and compared gene by gene.">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to the content</a>
+<header>
+  <a class="brand" href="#home">Kabuki omics atlas<small id="by" hidden></small></a>
+  <nav aria-label="Sections">
+    <a href="#home">Genes</a><a href="#datasets">Datasets</a><a href="#cells">Single-cell RNA-seq</a><a href="#compare">Intersections</a><a href="#quality">Quality control</a><a href="#about">Methods</a>
+  </nav>
+  <div id="species" role="group" aria-label="Species" hidden></div>
+  <form id="search" role="search" autocomplete="off">
+    <input id="gene-search" type="search" placeholder="Search a gene, for example SOX2" aria-label="Search a gene" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" autocapitalize="characters" spellcheck="false" enterkeyhint="search">
+    <ul id="suggest" role="listbox" aria-label="Matching genes" hidden></ul>
+  </form>
+</header>
+<p id="private" hidden></p>
+<main id="main" tabindex="-1"><p class="wait">Loading the atlas</p></main>
+<footer><p>For research only, not for diagnosis. Not affiliated with any patient organisation.</p><button type="button" id="look">Dark mode</button></footer>
+<div id="tip" role="status" hidden></div>
+<script src="figure.js"></script>
+<script src="evidence.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
