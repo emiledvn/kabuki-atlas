@@ -187,7 +187,7 @@ const dots = (g, places, r) => { if (g.dots) return g.dots(places, r); const k =
 const mixed = (g, list, r, colour, at) => { const size = Math.max(200, Math.ceil(list.length / 60)); for (let i = 0; i < list.length; i += size) { const by = new Map(); for (const p of list.slice(i, i + size)) { const c = colour(p); if (!by.has(c)) by.set(c, []); by.get(c).push(at(p)); } for (const [c, own] of by) { g.fillStyle = c; dots(g, own, r); } } };
 const dot = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 /* How the reader wants plots to look. Kept in this browser. */
-const LOOK = { genes: [], auto: 12, dot: 1, up: "#ec4647", down: "#6a4ce2", high: "", lines: true, names: true, open: false, wide: 0, foot: true, ...store.get("look", {}) }, look = (k, v) => { LOOK[k] = v; store.set("look", LOOK); };
+const LOOK = { genes: [], auto: 12, dot: 1, up: "#ec4647", down: "#6a4ce2", high: "", span: 3, lines: true, names: true, open: false, wide: 0, foot: true, ...store.get("look", {}) }, look = (k, v) => { LOOK[k] = v; store.set("look", LOOK); };
 /* Writes names beside their points. Those the reader asked for always appear, with a line to the point if they had to move; the others only where there is room. */
 const label = (g, W, H, wanted, extra) => { g.font = "600 13px system-ui,sans-serif"; g.textAlign = "left"; g.lineJoin = "round"; const used = wanted.map(([, x, y]) => [x - 5, y - 5, x + 5, y + 5]), ink = css("var(--ink)"), back = css("var(--bg)");
   const hits = b => used.some(u => b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]), box = (x, y, w, dx, dy) => { const left = Math.max(2, Math.min(W - w - 4, dx < 0 ? x + dx - w : x + dx)), low = Math.max(14, Math.min(H - 4, y + dy)); return [left, low - 13, left + w, low + 3]; };
@@ -217,7 +217,7 @@ const WIDTHS = [[0, "Automatic"], [420, "One column, large text"], [640, "Medium
 /* Shows the nodes, with controls for their look and two ways to save them. The file says what it is, where it comes from and when it was built.
    A first node of the form { tools: [...] } adds controls of its own. */
 const figure = (title, source, ...nodes) => { const tools = nodes[0]?.tools ? nodes.shift().tools : [], box = el("div.fig", {}, nodes), said = el("span.note", { role: "status" }); let name = title;
-  const foot = () => LOOK.foot ? [source && `Data: ${source}`, `${A.title}${A.version ? `, version ${A.version}` : ""}, ${A.built}${A.made_by ? `, ${A.made_by}` : ""}. For research only.`, A.private_build && "Private preview, not for sharing."].filter(Boolean) : [];
+  const foot = () => LOOK.foot ? [source && `Data: ${source}`, `${A.title}${A.version ? `, version ${A.version}` : ""}, ${A.built}${A.made_by ? `. ${credit()}` : ""}. For research only.`, A.private_build && "Private preview, not for sharing."].filter(Boolean) : [];
   const within = (host, make) => { paper = host; try { return make(); } finally { paper = null; } };
   const save = kind => async () => { said.textContent = " Preparing"; try { const svg = Figure.make([...box.childNodes], name, foot(), within, +LOOK.wide); await saveFile((name || title).replace(/[^\w-]+/g, "_").slice(0, 80) + "." + kind, kind === "svg" ? new Blob([svg], { type: "image/svg+xml" }) : await toPng(svg)); said.textContent = ""; } catch (e) { console.error(e); said.textContent = " The file could not be saved."; } };
   return [box, el("details.tools", { open: LOOK.open, ontoggle: e => look("open", e.target.open) }, el("summary", {}, "Adjust and save"), tools.length ? el("div.bar", {}, tools) : null,
@@ -348,15 +348,24 @@ const painted = async (id, list, stage) => { const d = data(id), m = await mapOf
   draw(); return box; };
 
 /* ---------- several genes at once ---------- */
-const SETS = { "KMT2D complex": "KMT2D KDM6A PAXIP1 PAGR1 NCOA6 ASH2L RBBP5 WDR5 DPY30", "Neural progenitors": "SOX2 PAX6 NES HES1 HES5 FOXG1 EMX2", "Neural crest": "SOX10 TFAP2A FOXD3 SOX9 SNAI2 ZEB2 TWIST1", "Immediate early genes": "JUN FOS FOSB EGR1 IER2 ATF3" }, MOST = 20;
+/* The two pages that take a list of genes share the list and these links. */
+const TOOLS = [["list", "Fold changes"], ["heatmap", "Sample heatmap"]];
+const tools = now => el("div.jump", { role: "group", "aria-label": "Multi-gene analysis" }, TOOLS.filter(([k]) => A.contrasts.length || k === "heatmap").map(([k, t]) => el("a.tab", { href: "#" + k, "aria-current": k === now ? "page" : null }, t)));
+const examples = () => (A.examples || []).map(find).filter(i => i !== null);
+const sets = () => ({ Examples: (A.examples || []).join(" "), ...SETS });
+/* Genes of the address, else those chosen earlier in this visit, else the first list of the page. */
+const own = {}, front = () => get(`${base()}front.json.gz`);
+const chosenGenes = (rest, most, first) => { const asked = rest ? rest.split("---") : null, absent = asked ? asked.filter(s => linked(s) < 0) : []; if (absent.length && !note) note = understand(absent).say;
+  const wanted = asked ? asked.map(linked).filter(i => i >= 0) : own[section] || first, picked = [...new Set(wanted)].slice(0, most); if (asked && picked.length) own[section] = picked; return picked; };
+/* The form above the plots: type genes, or take a ready list. */
+const geneForm = (kind, picked, most, extra = {}) => {
+  const open = names => { const { found, say } = understand(names); fill(said, say, found.length > most ? `Only the first ${most} genes are shown.` : "");
+    if (found.length) { note = said.textContent; followed = true; location.hash = here(kind + "-" + found.slice(0, most).map(i => slug(genes[i])).join("---")); } };
+  const said = el("p.flag", { role: "status" }, note), text = el("textarea", { id: "names", rows: 2, spellcheck: "false", autocapitalize: "characters" }); note = ""; text.value = picked.map(i => genes[i]).join(" ");
+  return [el("form", { onsubmit: e => { e.preventDefault(); open(text.value.split(/[\s,;]+/).filter(Boolean)); } }, el("label", { for: "names" }, `Gene symbols, up to ${most}`), text, el("div.bar", {}, el("button", {}, "Show these genes"), el("div.chips", {}, Object.entries({ ...extra, ...sets() }).filter(([, v]) => v).map(([k, v]) => el("button", { type: "button", onclick: () => open(v.split(" ")) }, k))))), said]; };
+const SETS = { "Neural progenitors": "SOX2 PAX6 NES HES1 HES5 FOXG1 EMX2", "Neural crest": "SOX10 TFAP2A FOXD3 SOX9 SNAI2 ZEB2 TWIST1", "Immediate early genes": "JUN FOS FOSB EGR1 IER2 ATF3" }, MOST = 20;
 const listPage = async rest => {
-  const absent = rest ? rest.split("---").filter(s => linked(s) < 0) : []; if (absent.length && !note) note = understand(absent).say;
-  const wanted = rest ? rest.split("---").map(linked).filter(i => i >= 0) : store.get("list", SETS["KMT2D complex"].split(" ")).map(find).filter(i => i !== null);
-  const picked = [...new Set(wanted)].slice(0, MOST), shards = await Promise.all(picked.map(i => get(`${base()}gene/${i % A.shards}.json.gz`)));
-  store.set("list", picked.map(i => genes[i]));
-  const open = names => { const { found, say } = understand(names); fill(said, [say, found.length > MOST ? `Only the first ${MOST} genes are shown.` : ""]);
-    if (found.length) { note = said.textContent; followed = true; location.hash = here("list-" + found.slice(0, MOST).map(i => slug(genes[i])).join("---")); } };
-  const said = el("p.flag", { role: "status" }, note), text = el("textarea", { id: "names", rows: 3, spellcheck: "false", autocapitalize: "characters" }); note = ""; text.value = picked.map(i => genes[i]).join(" ");
+  const picked = chosenGenes(rest, MOST, examples()), shards = await Promise.all(picked.map(i => get(`${base()}gene/${i % A.shards}.json.gz`)));
   const box = el("div"), draw = () => {
     const rows = A.contrasts.map((c, n) => ({ c, n })).filter(o => (!S.rep || tested(o.c)) && S.show.includes(lost(o.c))).map(o => ({ ...o, r: picked.map((i, j) => S.strict && shards[j][i].a.find(r => r[0] === o.n) || shards[j][i].r.find(r => r[0] === o.n)) })).filter(o => o.r.some(Boolean));
     const hit = r => r && r[4] !== null && r[4] < S.fdr, tally = j => { const k = rows.filter(o => o.r[j] && o.r[j][4] !== null); return [k.filter(o => hit(o.r[j]) && o.r[j][1] > 0).length, k.filter(o => hit(o.r[j]) && o.r[j][1] < 0).length, k.length]; };
@@ -374,63 +383,110 @@ const listPage = async rest => {
   };
   view = () => Evidence.geneState(S);
   if (picked.length) draw();
-  return [el("h1", {}, "Multi-gene comparison"), el("p.lead", {}, `Log2 fold changes, mutant vs control, of up to ${MOST} genes. For longer lists: `, el("a", { href: "#test" }, "gene set test"), "."),
-    el("form", { onsubmit: e => { e.preventDefault(); open(text.value.split(/[\s,;]+/).filter(Boolean)); } }, el("label", { for: "names" }, "Gene symbols"), text, el("div.bar", {}, el("button", {}, "Show these genes"), el("div.chips", {}, Object.entries(SETS).map(([k, v]) => el("button", { type: "button", onclick: () => open(v.split(" ")) }, k))))), said, box];
+  return [el("h1", {}, "Multi-gene comparison"), tools("list"), el("p.lead", {}, "Log2 fold changes, mutant vs control, in every comparison."), geneForm("list", picked, MOST), box];
 };
 let note = "";
 
-/* ---------- a list of genes, tested in every comparison ---------- */
-/* Two-sided p of a standard normal, accurate far into the tail (Numerical Recipes, erfc by Chebyshev fit). */
-const tail = z => { const x = Math.abs(z) / Math.SQRT2, u = 1 / (1 + x / 2);
-  return u * Math.exp(-x * x - 1.26551223 + u * (1.00002368 + u * (0.37409196 + u * (0.09678418 + u * (-0.18628806 + u * (0.27886807 + u * (-1.13520398 + u * (1.48851587 + u * (-0.82215223 + u * 0.17087277))))))))); };
-/* CAMERA on a ranked statistic (limma's cameraPR): are the listed genes shifted against all other genes?
-   The assumed correlation of 0.01 between listed genes widens the test, because genes do not move independently. */
-const camera = (z, inside) => { let G = 0, m = 0, sum = 0, own = 0; z.forEach((v, i) => { if (v === null) return; G++; sum += v; if (inside.has(i)) { m++; own += v; } });
-  const mean = sum / G, rest = G - m; let ss = 0; z.forEach(v => { if (v !== null) ss += (v - mean) ** 2; }); const variance = ss / (G - 1);
-  const delta = G / rest * (own / m - mean), pooled = ((G - 1) * variance - delta ** 2 * m * rest / G) / (G - 2);
-  return { m, p: tail(delta / Math.sqrt(pooled * ((1 + (m - 1) * 0.01) / m + 1 / rest))), up: delta > 0 }; };
-const fdrs = ps => { const order = ps.map((p, i) => [p, i]).sort((a, b) => b[0] - a[0]), out = []; let least = 1; order.forEach(([p, i], k) => { least = Math.min(least, p * ps.length / (ps.length - k)); out[i] = least; }); return out; };
-const quantile = (a, q) => { const h = (a.length - 1) * q, k = Math.floor(h); return a[k] + (h - k) * ((a[k + 1] ?? a[k]) - a[k]); };
-const FEWEST = 5;
-const testPage = async () => {
-  const text = el("textarea", { id: "tested", rows: 5, spellcheck: "false", autocapitalize: "characters", placeholder: "SOX2 PAX6 NES ..." }), box = el("div"); text.value = given.has("gene") ? askedGenes("gene").map(i => genes[i]).join(" ") : store.get("tested", "");
-  view = () => { const own = understand(text.value.split(/[\s,;]+/).filter(Boolean)).found; return [["fdr", S.fdr], ...(own.length <= 200 ? own.map(i => ["gene", genes[i]]) : [])]; };
-  const run = async () => { const names = [...new Set(text.value.toUpperCase().split(/[\s,;]+/).filter(Boolean))]; store.set("tested", names.join(" "));
-    if (!names.length) return fill(box, el("p.flag", { role: "status" }, "Enter gene symbols first.")); fill(box, el("p.wait", {}, "Testing"));
-    const seen = understand(names), inside = new Set(seen.found), missing = seen.say ? el("p.note", {}, seen.say) : null;
-    if (inside.size < FEWEST) return fill(box, el("p.flag", { role: "status" }, `${count(inside.size, "gene")} of the list found. At least ${FEWEST} are required.`), missing);
-    const table = await get(`${base()}scores.json.gz`), rows = A.contrasts.map((c, n) => { const own = [], rest = []; table.l[n].forEach((v, i) => { if (v !== null) (inside.has(i) ? own : rest).push(v / 100); });
-      if (own.length < FEWEST) return null; own.sort((a, b) => a - b); return { c, n, m: own.length, own, mid: quantile(own, 0.5), lo: quantile(own, 0.25), hi: quantile(own, 0.75), rest: median(rest), test: c.replicated ? camera(table.z[n], inside) : null }; }).filter(Boolean);
-    const tested = rows.filter(r => r.test); fdrs(tested.map(r => r.test.p)).forEach((q, i) => { tested[i].q = q; });
-    const show = () => { const hits = tested.filter(r => r.q < S.fdr), side = up => hits.filter(r => r.test.up === up), systems = list => new Set(list.map(r => r.c.system)).size;
-      const both = [...new Set(hits.map(r => r.c.system))].filter(sys => new Set(hits.filter(r => r.c.system === sys).map(r => r.test.up)).size > 1), weak = hits.filter(r => r.c.warning).map(r => r.c.title);
-      const said = (list, word) => list.length && `${word} than the other genes in ${count(list.length, "comparison")}, from ${count(systems(list), "independent system")}`;
-      const reach = Math.max(0.5, ...rows.flatMap(r => [Math.abs(r.lo), Math.abs(r.hi)])) * 1.1, x = scale(-reach, reach); let last = "";
-      fill(box, el("p.lead", { role: "status" }, `${inside.size} of ${count(names.length, "gene")} found. ` + (hits.length ? `At FDR < ${S.fdr}, the gene set is ${[said(side(true), "higher"), said(side(false), "lower")].filter(Boolean).join(", and ")}. ${count(tested.length, "comparison")} were testable.` : `The gene set is not significant in any of the ${tested.length} testable comparisons at FDR < ${S.fdr}.`)), missing, hits.length ? el("ul.limits", {}, 
-          weak.length ? el("li", {}, el("b", {}, "QC note: "), weak.join("; "), ".") : null, both.length ? el("li", {}, el("b", {}, "Higher and lower within one system: "), both.join("; "), ".") : null) : null,
-        el("div.bar", {}, number("test-fdr", "FDR threshold", S.fdr, 0.01, v => { S.fdr = v; store.set("fdr", v); show(); }), copy("Copy this table", () => ["comparison\tsystem\tgenes\tmedian log2FC\tmedian of other genes\tp\tFDR", ...rows.map(r => [r.c.title, r.c.system, r.m, r.mid.toFixed(3), r.rest.toFixed(3), r.test?.p ?? "", r.q ?? ""].join("\t"))].join("\n"))),
-        el("div.legend.note", {}, el("span", {}, el("i.key", { style: { "--k": "var(--c0)" } }), "median and interquartile range of the set"), el("span", {}, el("i.key.open", { style: { "--k": "var(--c0)" } }), "not tested"), el("span", {}, el("i.lineKey.med"), "median of all other genes")),
-        figure("Gene set test by comparison", "", el("div.rows", {}, axis(-reach, reach, "log2 fold change, mutant vs control"), rows.map(r => { const head = r.c.system !== last && el("div.group", {}, el("h3", {}, r.c.system)); last = r.c.system;
-          return [head, el("a.row", { href: "#result-" + slug(r.c.id), style: { "--k": colour(r.c) } }, el("div", {}, el("b", {}, r.c.title), el("small", {}, `${r.m} of ${inside.size} genes measured. ${versus(r.c, false)}`, r.c.warning && ` · QC note: ${r.c.warning}`)),
-            el("div.track", {}, grid(-reach, reach), el("span.med", { style: { left: x(r.rest) + "%" } }), el("i", { style: { left: x(r.lo) + "%", width: x(r.hi) - x(r.lo) + "%" } }), el("span" + (r.test ? "" : ".open"), { style: { left: x(r.mid) + "%" } })),
-            el("div.num", {}, fc(r.mid), el("br"), r.test ? r.q < S.fdr ? el("b", {}, "FDR " + pv(r.q)) : el("span.soft", {}, "FDR " + pv(r.q)) : el("span.soft", {}, "not tested")))]; }))),
-        el("p.note", {}, "Rows under one heading are not independent. Opposite changes cancel out: test upregulated and downregulated genes as separate sets. ", el("a", { href: "#about" }, "Methods"))); };
-    show(); };
-  if (text.value.trim()) await run();
-  return [el("h1", {}, "Gene set test"), el("p.lead", {}, "Do the genes of a list change more than all other genes? CAMERA test in every comparison. The list stays in your browser."),
-    el("form", { onsubmit: e => { e.preventDefault(); run(); } }, el("label", { for: "tested" }, `Gene symbols, ${FEWEST} or more`), text, el("div.bar", {}, el("button", {}, "Run the test"), el("div.chips", {}, Object.entries(SETS).filter(([, v]) => v.split(" ").length >= FEWEST).map(([k, v]) => el("button", { type: "button", onclick: () => { text.value = v; run(); } }, k))))), box];
+/* ---------- heatmap of all samples ---------- */
+const GENES = 50, HEAT = { way: store.get("heat-way", "control"), set: "all" };
+const genoOf = (g, control) => control ? "ctl" : /KDM6B/i.test(g) ? "KDM6B" : /UTY/i.test(g) ? "UTY" : /KMT2D/i.test(g) ? "KMT2D" : "KDM6A";
+/* Samples in the order of the plot: by study, then cell type and stage, controls first. A sample is set against the controls of its own study with the same
+   cell type, stage and treatment, and of the same batch where that batch has at least two. */
+const SHORT = [[/induced pluripotent stem cell/i, "iPSC"], [/embryonic stem cell/i, "hESC"], [/immortalised mesenchymal stem cell, immortalised/i, "MSC line"], [/mesenchymal stem cell/i, "MSC"], [/neural crest stem cell/i, "NCSC"], [/differentiated neural progenitor, differentiated/i, "differentiated NPC"], [/neural progenitor cell|neuronal progenitor/i, "NPC"], [/^NPC, NPC/, "NPC"], [/peripheral blood mononuclear cell/i, "PBMC"], [/lymphoblastoid cell line/i, "lymphoblastoid line"], [/^hNeuronMat/, "neuron"], [/^hNeurosphere/, "neurosphere"], [/NGN2 neuron \((neurobasal\+?) medium\)/, "NGN2, $1"], [/Cortical Neuron/, "cortical neuron"], [/immune cells of the pancreatic lymph node/, "pancreatic LN"], [/CD45-positive cells of the heart/, "heart CD45+"], [/hippocampus, mixed cells/, "hippocampus"], [/, undifferentiated$/, ""]];
+const brief = text => SHORT.reduce((t, [a, b]) => t.replace(a, b), text);
+const heatColumns = (set = HEAT.set) => A.datasets.filter(d => d.kind === "bulk" && (set === "all" || d.id === set)).flatMap(d => { const s = d.samples, own = s.id.map((_, i) => i).filter(i => s.excluded?.[i] !== "true" && !(S.strict && flagOf(d, i)));
+  const like = i => [s.contrast_group?.[i] || s.cell_type[i], s.treatment?.[i] || ""].join("|"), groups = new Map(); own.forEach(i => { const k = like(i); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
+  return [...groups.entries()].flatMap(([k, l]) => { const ctl = l.filter(i => s.condition[i] === "control"), rank = i => s.condition[i] === "control" ? 0 : 1;
+    const part = [s.cell_type[l[0]], [s.stage?.[l[0]], s.treatment?.[l[0]]].filter(v => v && !["NA", "none", "primary culture", s.cell_type[l[0]]].includes(v)).join(", ")].filter(Boolean).join(", ");
+    return l.sort((a, b) => rank(a) - rank(b) || s.genotype[a].localeCompare(s.genotype[b])).map(i => { const near = s.batch ? ctl.filter(j => s.batch[j] === s.batch[i]) : ctl;
+      return { d, i, key: d.id + "|" + k, part: brief(nice(part)), ref: near.length > 1 ? near : ctl, geno: genoOf(s.genotype[i], s.condition[i] === "control"), flag: flagOf(d, i) }; }); }); });
+/* log2 CPM of a sample, as it is or minus the mean of its controls. `levels[r]` holds the values of gene r by dataset. */
+const heatValues = (levels, rel) => { const cpm = (r, c, i = c.i) => { const v = levels[r]?.[c.d.id]?.[i]; return v === null || v === undefined ? null : v / 100; }, means = new Map();
+  const mean = (r, c) => { const k = `${r}|${c.d.id}|${c.ref.join()}`; if (!means.has(k)) { const l = c.ref.map(i => cpm(r, c, i)).filter(v => v !== null); means.set(k, l.length ? l.reduce((a, b) => a + b, 0) / l.length : null); } return means.get(k); };
+  return { cpm, value: (r, c) => { const v = cpm(r, c); if (v === null || !rel) return v; const m = mean(r, c); return m === null ? null : v - m; } }; };
+const shade = v => { const t = Math.round(Math.min(1, Math.abs(v) / (LOOK.span || 1)) * 24) / 24; return mix(css("var(--mid)"), css(v < 0 ? LOOK.down : LOOK.up), t); };
+const heatCanvas = ({ cols, picked, value, tone, aria }) => {
+  const canvas = el("canvas", { role: "img", "aria-label": aria }), g = canvas.getContext("2d"), STUDIES = new Set(cols.map(c => c.d.id)).size, HEAD = STUDIES > 6 ? 228 : STUDIES > 1 ? 130 : 24, PART = new Set(cols.map(c => c.key)).size > 1 ? 130 : 24, MARK = 24, TOP = HEAD + PART + MARK, ROW = heatRow(picked.length); let W = 0, at = [];
+  const gaps = cols.reduce((n, c, k) => n + (!k ? 0 : c.d !== cols[k - 1].d ? 8 : c.key !== cols[k - 1].key ? 2 : 0), 0), tall = () => TOP + picked.length * ROW + 2;
+  const fit = (g, text, most) => { if (g.measureText(text).width <= most) return text; while (text.length > 3 && g.measureText(text + "…").width > most) text = text.slice(0, -1); return text.trimEnd() + "…"; };
+  const drawOn = (g, W) => { const u = (W - gaps) / cols.length, left = []; let x = 0; cols.forEach((c, k) => { if (k) x += c.d !== cols[k - 1].d ? 8 : c.key !== cols[k - 1].key ? 2 : 0; left.push(x); x += u; }); if (!paper) at = left;
+    g.clearRect(0, 0, W, tall()); const ink = css("var(--ink)"), soft = css("var(--soft)"), bg = css("var(--bg)"), line = css("var(--axis)"), tones = new Map();
+    const spans = f => { const out = []; cols.forEach((c, k) => { const v = f(c); if (!k || v !== f(cols[k - 1])) out.push([k, k]); else out.at(-1)[1] = k; }); return out.map(([a, b]) => [cols[a], left[a], left[b] + u]); };
+    const name = (text, a, b, low, most, size, fill) => { g.fillStyle = fill; g.font = `${size > 11.5 ? 600 : 400} ${size}px system-ui,sans-serif`; const mid = (a + b) / 2; if (b - a < size * 0.95) return; if (g.measureText(text).width <= b - a) { g.textAlign = "center"; g.fillText(text, mid, low - 4); return; }
+      g.textAlign = "left"; g.save(); g.translate(mid + size * 0.34, low - 4); g.rotate(-Math.PI / 2); g.fillText(fit(g, text, most), 0, 0); g.restore(); };
+    for (const [c, a, b] of spans(c => c.d.id)) { name(c.d.study || c.d.source, a, b, HEAD - 4, HEAD - 12, 12, ink); g.fillStyle = line; g.fillRect(a, HEAD - 4, b - a, 1.5); }
+    for (const [c, a, b] of spans(c => c.key)) name(c.part, a, b, HEAD + PART, PART - 8, 11, soft);
+    for (const k of ["ctl", "KMT2D", "KDM6A", "UTY", "KDM6B"]) { const fill = css(`var(--${k})`); cols.forEach((c, j) => { if (c.geno !== k) return; g.fillStyle = fill; g.fillRect(left[j], HEAD + PART, u + 0.3, 9); }); }
+    cols.forEach((c, j) => { if (c.flag) { g.fillStyle = ink; g.fillRect(left[j], HEAD + PART + 12, Math.max(u, 1), 7); } });
+    picked.forEach((_, r) => cols.forEach((c, j) => { const v = value(r, c), k = v === null ? "none" : tone(v); if (!tones.has(k)) tones.set(k, []); tones.get(k).push([j, r]); }));
+    for (const [k, list] of tones) { g.fillStyle = k === "none" ? css("var(--c8)") : k; for (const [j, r] of list) g.fillRect(left[j], TOP + r * ROW, u + 0.3, ROW - 1); }
+    g.fillStyle = bg; cols.forEach((c, k) => { if (k && c.key !== cols[k - 1].key) { const w = c.d !== cols[k - 1].d ? 8 : 2; g.fillRect(left[k] - w, HEAD + PART, w, tall() - HEAD - PART); } }); };
+  const paint = () => { W = canvas.clientWidth; if (!W) return; const H = tall(), r = Math.min(devicePixelRatio || 1, 3); canvas.style.height = H + "px"; canvas.width = W * r; canvas.height = H * r; g.setTransform(r, 0, 0, r, 0, 0); drawOn(g, W); };
+  const read = e => { const b = canvas.getBoundingClientRect(), x = e.clientX - b.x, r = Math.floor((e.clientY - b.y - TOP) / ROW), u = (W - gaps) / cols.length, j = at.findIndex(a => x >= a && x <= a + u); if (j < 0 || e.clientY - b.y < HEAD + PART || r >= picked.length) return unhint();
+    const c = cols[j], s = c.d.samples, v = r < 0 ? null : value(r, c); hint(e.clientX, e.clientY - 4, r < 0 ? "" : el("b", {}, `${genes[picked[r]]}: ${v === null ? "no value" : (HEAT.way === "control" ? fc(v) : v.toFixed(1)) + (HEAT.way === "control" ? " vs controls" : " log2 CPM")}`), `${s.id[c.i]}, ${c.geno === "ctl" ? "control" : nice(s.genotype[c.i])}`, el("div", {}, c.part), el("div", {}, c.d.study || c.d.source), c.flag ? el("div", {}, "Flagged: " + c.flag) : ""); };
+  canvas.addEventListener("click", read); canvas.addEventListener("pointermove", e => e.pointerType === "mouse" && read(e)); canvas.addEventListener("pointerleave", unhint);
+  new ResizeObserver(() => { if (canvas.clientWidth !== W) paint(); }).observe(canvas); new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-look"] });
+  canvas.style.minWidth = Math.round(gaps + cols.length * 2.9) + "px"; return Object.assign(canvas, { drawOn, tall, top: TOP, repaint: () => { if (W) paint(); } }); };
+const heatRow = n => n > 30 ? 16 : 22;
+const heatPage = async rest => {
+  const F = await front(), top = [...F.top.up, ...F.top.down], first = top.length >= 5 ? top : examples(), picked = chosenGenes(rest, GENES, first), signed = top.length >= 5 && String(picked) === String(top);
+  const levels = await Promise.all(picked.map(async i => F.e[i] || (await get(`${base()}gene/${i % A.shards}.json.gz`))[i].e)), sources = A.datasets.filter(d => d.kind === "bulk"), box = el("div");
+  HEAT.set = askedSet("set", sources) ?? "all"; if (["control", "cpm"].includes(asked("values"))) HEAT.way = asked("values");
+  view = () => [["values", HEAT.way], ["set", HEAT.set === "all" ? null : HEAT.set], ["samples", S.strict ? "unflagged" : "all"]];
+  const draw = () => { const cols = heatColumns(), rel = HEAT.way === "control", { cpm, value } = heatValues(levels, rel);
+    const top = rel ? 0 : Math.max(1, ...picked.flatMap((_, r) => cols.map(c => cpm(r, c) ?? 0))), steps = t => Math.round(t * 24) / 24;
+    const tone = v => { if (rel) return shade(v); const t = steps(v / top), r = [0, 1, 2].map(k => css(`var(--r${k})`)); return t < 0.5 ? mix(r[0], r[1], t * 2) : mix(r[1], r[2], t * 2 - 1); };
+    const shades = new Map(), toned = v => { const k = rel ? Math.sign(v) * steps(Math.min(1, Math.abs(v) / (LOOK.span || 1))) : steps(v / top); if (!shades.has(k)) shades.set(k, tone(v)); return shades.get(k); };
+    const plot = heatCanvas({ cols, picked, value, tone: toned, aria: `Heatmap of ${picked.map(i => genes[i]).join(", ")} in ${cols.length} samples. The values can be copied as a table.` }), paintOn = plot.drawOn; plot.drawOn = (...a) => { shades.clear(); paintOn(...a); };
+    const kinds = ["ctl", "KMT2D", "KDM6A", "UTY", "KDM6B"].filter(k => cols.some(c => c.geno === k)), words = { ctl: "control", KMT2D: `${cased("KMT2D")} mutated`, KDM6A: `${cased("KDM6A")} mutated`, UTY: "UTY knockout, with or without KDM6A", KDM6B: "KDM6B knockout, with or without KDM6A" };
+    const chosen = HEAT.set === "all" ? null : data(HEAT.set), alone = cols.some(c => !c.ref.length);
+    fill(box, el("div.bar", {}, el("div.chips", { role: "group", "aria-label": "Values" }, [["control", "Relative to controls"], ["cpm", "Log2 CPM"]].map(([k, t]) => chip(t, HEAT.way === k, () => { HEAT.way = k; store.set("heat-way", k); draw(); }))), sources.some(hasFlag) && quality(draw),
+        choice("heat-set", "Studies", [["all", "All studies"], ...sources.map(d => [d.id, `${d.title} (${d.source})`])], HEAT.set, v => { HEAT.set = v; draw(); }, ".wide")), chosen && origin(chosen),
+      figure(signed ? "Top genes signature, expression by sample" : `Expression by sample: ${picked.length > 8 ? count(picked.length, "gene") : picked.map(i => genes[i]).join(", ")}`, chosen ? from(chosen) : "", { tools: rel ? [tool.number("heat-span", "Colour limit, log2", "span", 0.5, draw, 10), tool.tone("heat-up", "Higher", "up", plot.repaint), tool.tone("heat-down", "Lower", "down", plot.repaint)] : [] },
+        el("div.legend.note", {}, rel ? el("span", {}, `−${LOOK.span}`, el("i.ramp.both", { style: { "--low": LOOK.down, "--high": LOOK.up } }), `+${LOOK.span} log2`) : el("span", {}, "0", el("i.ramp"), `${top.toFixed(1)} log2 CPM`), kinds.map(k => el("span", {}, el("i.key", { style: { "--k": `var(--${k})` } }), words[k])), cols.some(c => c.flag) && el("span", {}, el("i.key.square"), "flagged by quality control"), el("span", {}, el("i.key.square", { style: { background: "var(--c8)" } }), rel && alone ? "no matching control, or not measured" : "not measured")),
+        el("div.heatbox", {}, el("div.names", { style: { "padding-top": plot.top + "px", "--row": heatRow(picked.length) + "px" } }, picked.map(i => el("a", { href: "#gene-" + slug(genes[i]) }, genes[i]))), el("div.scroll", { tabindex: 0, role: "region", "aria-label": "Heatmap, scrolls sideways" }, plot))),
+      el("div.bar", {}, copy("Copy the values", () => [["", ...cols.map(c => c.d.samples.id[c.i])], ["study", ...cols.map(c => c.d.source)], ["cell type, stage", ...cols.map(c => c.part)], ["genotype", ...cols.map(c => c.d.samples.genotype[c.i])], ["flagged", ...cols.map(c => c.flag ? "yes" : "no")], ...picked.map((i, r) => [genes[i], ...cols.map(c => { const v = value(r, c); return v === null ? "" : v.toFixed(2); })])].map(l => l.join("\t")).join("\n"))),
+      el("p.note", {}, rel ? "Each sample minus the mean of its matching controls: same study, cell type, stage and treatment, and same batch where possible. Not a test." : "Values are not comparable between studies.", ` ${count(cols.length, "sample")}. Single-cell data: counts summed per library.`)); };
+  if (picked.length) draw();
+  return [el("h1", {}, "Sample heatmap"), tools("heatmap"), el("p.lead", {}, "Expression of chosen genes in every sample."), geneForm("heatmap", picked, GENES, { "Top genes": first === top ? top.map(i => genes[i]).join(" ") : "" }),
+    signed && el("p.note", {}, `Top genes: the ${F.top.up.length} higher and ${F.top.down.length} lower in mutants (FDR < 0.05) in the most independent systems, ${F.top.fewest} or more of ${F.top.systems}. Mutated and sex-linked genes are left out. They were selected from these same data, so the heatmap is not independent evidence.`), box];
 };
 
 /* ---------- home ---------- */
 const RESEARCH = "For research only. Not a diagnostic test: the data give no information about an individual, their health or a treatment.";
-const people = () => A.made_by ? [el("p", {}, `${A.made_by}.`), A.contact && el("p", {}, "Contact: ", A.contact.includes("@") ? el("a", { href: "mailto:" + A.contact }, A.contact) : A.contact)] : A.private_build ? el("p.flag", {}, "To add before release: who made this atlas, and an address for questions.") : null;
+const credit = () => A.made_by ? `Reanalysis and portal by ${A.made_by}` : "";
+const people = () => A.made_by ? [el("p", {}, credit() + "."), A.contact && el("p", {}, "Contact: ", A.contact.includes("@") ? el("a", { href: "mailto:" + A.contact }, A.contact) : A.contact)] : A.private_build ? el("p.flag", {}, "To add before release: who made this atlas, and an address for questions.") : null;
+/* A small picture without axes that opens the page it shows. */
+const vignette = (to, title, text, draw) => { const canvas = el("canvas", { "aria-hidden": "true" }), g = canvas.getContext("2d");
+  const paint = () => { const W = canvas.clientWidth, H = canvas.clientHeight, r = Math.min(devicePixelRatio || 1, 3); if (!W) return; canvas.width = W * r; canvas.height = H * r; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); draw(g, W, H); };
+  new ResizeObserver(paint).observe(canvas); new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-look"] });
+  return el("a", { href: "#" + to }, canvas, el("b", {}, title), el("small", {}, text)); };
+const vignettes = F => { const C = F.volcano && A.contrasts[F.volcano.n], M = F.map, V = F.volcano, genesUp = [...F.top.up, ...F.top.down];
+  return el("div.vignettes", {},
+    M && vignette("cells", "UMAP", data(M.dataset).study || data(M.dataset).source, (g, W, H) => { const xs = M.x.map(v => v / M.grid), ys = M.y.map(v => v / M.grid), lo = [Math.min(...xs), Math.min(...ys)], w = Math.max(...xs) - lo[0], h = Math.max(...ys) - lo[1], k = Math.min((W - 8) / w, (H - 8) / h), tone = classTone(M), shades = M.classes.map((_, i) => css(tone(i)));
+      const at = j => [(W - w * k) / 2 + (xs[j] - lo[0]) * k, (H - h * k) / 2 + (ys[j] - lo[1]) * k]; mixed(g, xs.map((_, j) => j), Math.max(0.7, W / 340), j => shades[M.c[j]], at); }),
+    V && vignette("result-" + slug(C.id), "Volcano plot", C.title, (g, W, H) => { const X = Math.max(1, quantileOf(V.l.map(Math.abs), 0.995)), Y = Math.max(1, quantileOf(V.p, 0.995)), at = j => [W / 2 + Math.max(-1, Math.min(1, V.l[j] / X)) * (W / 2 - 6), H - 5 - Math.min(1, V.p[j] / Y) * (H - 10)], all = V.l.map((_, j) => j), r = Math.max(0.8, W / 260);
+      g.fillStyle = css("var(--c8)"); dots(g, all.slice(V.hits).map(at), r * 0.8); g.globalAlpha = 0.8; for (const up of [true, false]) { g.fillStyle = css(up ? LOOK.up : LOOK.down); dots(g, all.slice(0, V.hits).filter(j => V.l[j] > 0 === up).map(at), r); } g.globalAlpha = 1; }),
+    genesUp.length >= 5 && vignette("heatmap", "Sample heatmap", "Top genes signature", (g, W, H) => { const cols = heatColumns("all"), { value } = heatValues(genesUp.map(i => F.e[i]), true), u = W / cols.length, v = H / genesUp.length, none = css("var(--c8)"), seen = new Map();
+      genesUp.forEach((_, r) => cols.forEach((c, j) => { const x = value(r, c), k = x === null ? "none" : Math.sign(x) * Math.round(Math.min(1, Math.abs(x) / LOOK.span) * 24); if (!seen.has(k)) seen.set(k, x === null ? none : shade(x)); g.fillStyle = seen.get(k); g.fillRect(j * u, r * v, u + 0.4, v + 0.4); })); })); };
+const quantileOf = (list, q) => [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * q)];
 const home = async () => {
   const d = A.datasets, libraries = d.filter(judged).filter(x => metricsOf(x).length).reduce((n, x) => n + whole(x).id.length, 0);
-  return [el("div.hero", {}, el("h1", {}, A.organism === "Homo sapiens" ? "Gene expression in Kabuki syndrome patients and cell models" : `Gene expression in mice with ${cased("KMT2D")} or ${cased("KDM6A")} mutated or deleted`), el("p.lead", {}, A.intro),
-    el("div.facts", {}, [[new Set(d.map(x => x.source)).size, "studies"], [libraries, "samples and libraries"], [A.contrasts.length, "comparisons"]].filter(([n]) => n).map(([n, t]) => el("div", {}, el("b", {}, n.toLocaleString("en")), t))),
-    A.examples?.length ? el("div.often", {}, el("p.soft", {}, "Examples:"), el("div.chips", {}, A.examples.map(g => el("a", { href: "#gene-" + slug(g) }, g)))) : null,
-    el("div.bar", {}, el("a.button", { href: "#list" }, "Multi-gene comparison"), el("a.button", { href: "#test" }, "Gene set test"), el("a.button", { href: "#cells" }, "Gene expression on UMAP"), el("a.button", { href: "#datasets" }, "Datasets"))),
-    A.steps?.length ? el("div.steps", {}, A.steps.map(x => el("div", {}, el("h3", {}, x.title), el("p", {}, x.text)))) : null];
+  const mouse = A.organism === "Mus musculus", link = (to, text) => el("a", { href: "#" + to }, text);
+  return [el("div.hero", {}, el("h1", {}, A.title), el("p.lead", {}, A.intro), el("div#search-here", {}),
+      A.examples?.length ? el("div.often", {}, el("span.soft", {}, "Examples:"), A.examples.map(g => el("a", { href: "#gene-" + slug(g) }, g))) : null),
+    vignettes(await front()),
+    el("div.two.even.start", {}, el("div", {}, el("h2", {}, "About"),
+        el("p", {}, mouse ? `Kabuki syndrome is a rare developmental disorder caused by pathogenic variants in KMT2D or KDM6A, which encode chromatin regulators. This section reanalyses public single-cell RNA-seq data from mice with Kmt2d or Kdm6a mutated or deleted.` : "Kabuki syndrome is a rare developmental disorder caused by pathogenic variants in KMT2D or KDM6A, which encode chromatin regulators. This atlas reanalyses public bulk and single-cell RNA-seq data from people with Kabuki syndrome and from human cell models."),
+        el("p", {}, "Mutants are compared with the controls of their own study, so that a gene can be looked up across tissues and cell types."),
+        el("div.facts", {}, [[new Set(d.map(x => x.source)).size, "studies"], [libraries, "samples and libraries"], [A.contrasts.length, "comparisons"]].filter(([n]) => n).map(([n, t]) => el("div", {}, el("b", {}, n.toLocaleString("en")), t)))),
+      el("div", {}, el("h2", {}, "How to use"), el("ul.uses", {}, [
+        [el("button.link", { type: "button", onclick: () => $("#gene-search").focus() }, "Search a gene"), "fold changes, expression by sample and cell type, UMAP."],
+        A.contrasts.length && [link("list", "Multi-gene"), "fold changes or a heatmap of all samples for the genes you choose."],
+        [link("datasets", "Datasets"), "sources, volcano plots, downloads."],
+        [link("cells", "Single-cell RNA-seq"), "cell types and gene expression on UMAPs."],
+        A.contrasts.length && [link("compare", "Intersections"), "differentially expressed genes shared by several comparisons."]].filter(Boolean).map(([a, b]) => el("li", {}, a, ": ", b))))),
+    A.made_by ? el("p.note.credit", {}, credit() + ".") : null];
 };
 
 /* ---------- datasets ---------- */
@@ -725,10 +781,10 @@ const intersections = async rest => {
       let limit = 15; const words = b => D.ns.filter((_, k) => b.mask >> k & 1).map(n => C[n].title).join(" + ");
       const show = () => { const b = bars[open[key]], size = g => D.ns.reduce((s, _, k) => s + (b.mask >> k & 1 ? Math.abs(D.lfc(k, g)) : 0), 0), list = [...b.genes].sort((x, y) => size(y) - size(x)), few = list.slice(0, 20);
         fill(spot, el("div.bar", {}, choice(`bar-${key}`, "Genes behind the bar", bars.map((o, i) => [i, `${o.genes.length}: ${words(o)}`]), open[key], v => { open[key] = +v; limit = 15; plot.repaint(); show(); }, ".wide")),
-          el("p", { role: "status" }, el("b", {}, count(list.length, "gene")), `, ${some(b.chance)} expected by chance.`),
+          el("p", { role: "status" }, el("b", {}, count(list.length, "gene")), `, ${some(b.chance)} expected by chance.`), !held && el("div.bar", {}, copy("Copy the gene symbols", () => list.map(g => genes[g]).join("\n"))),
           el("div.scroll", {}, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Gene"), D.ns.map(n => el("th", {}, C[n].title)))), el("tbody", {}, list.slice(0, limit).map(g => el("tr", {}, el("td", {}, el("a", { href: "#gene-" + slug(genes[g]) }, genes[g])), D.ns.map((_, k) => el("td", {}, D[key][k].has(g) ? el("b", {}, fc(D.lfc(k, g))) : el("span.soft", {}, fc(D.lfc(k, g)))))))))),
           el("p.note", {}, "Log2 fold changes. Bold: in the list of that comparison."),
-          el("div.bar", {}, list.length > limit && el("button", { type: "button", onclick: () => { limit += 50; show(); } }, `Show more of ${list.length.toLocaleString("en")}`), !held && copy("Copy the gene symbols", () => list.map(g => genes[g]).join("\n")), !held && copy("Copy with fold changes", () => [["gene", ...D.ns.map(n => C[n].title)].join("\t"), ...list.map(g => [genes[g], ...D.ns.map((_, k) => D.lfc(k, g).toFixed(3))].join("\t"))].join("\n")),
+          el("div.bar", {}, list.length > limit && el("button", { type: "button", onclick: () => { limit += 50; show(); } }, `Show more of ${list.length.toLocaleString("en")}`), !held && copy("Copy with fold changes", () => [["gene", ...D.ns.map(n => C[n].title)].join("\t"), ...list.map(g => [genes[g], ...D.ns.map((_, k) => D.lfc(k, g).toFixed(3))].join("\t"))].join("\n")),
             el("a", { href: "#list-" + few.map(g => slug(genes[g])).join("---"), style: { padding: "10px 0" } }, few.length < list.length ? "First 20 genes in every comparison" : "These genes in every comparison"))); };
       show();
       return [el("h2", {}, heading), figure(title, D.ns.map(n => data(C[n].dataset).source).filter((x, i, a) => a.indexOf(x) === i).join(", "), { tools: [tool.tone("sets-" + key, "Colour", key, () => plot.repaint())] },
@@ -841,9 +897,9 @@ const CELL_LABEL = "a cell gets a cell type if at least two of its marker genes 
 const about = async () => [el("h1", {}, "Methods and definitions"),
   el("h2", {}, "Data processing"), el("p", {}, A.organism === "Mus musculus" ? "All mouse datasets are single-cell studies and use the counts their authors deposited. Counts were summed per mouse, or per pooled library where mice were pooled, and per annotated cell type." : "Where raw reads were available, every sample was requantified with one method (salmon,  GRCh38, GENCODE 47). Single-cell studies, and the bulk organoid series, use the counts their authors deposited. Each dataset page says which."),
   el("p", {}, A.organism === "Mus musculus" ? "Fold changes with p-values come from DESeq2, for comparisons with three or more mice per group. For cell types, the FDR is adjusted over all cell types tested in the same age group. With fewer mice, only a fold change is given." : "Fold changes with p-values come from DESeq2. Where a group has several donors, lines or clones, they are the replicates, and the samples of each were summed first. Where a group has a single line with several cultures, the cultures are the replicates, and the comparison says so. With one line per group, a test shows a difference between the two lines: it does not separate the effect of the mutation from other differences between them. For a donor or clone sequenced in several batches, one batch was used. Without replicates in both groups, only a fold change is given."),
-  el("ul.limits", {}, ["Quality control: outlier samples are flagged and retained. Every comparison that includes some also has results without them. Intersections and the gene set test use all retained samples.",
+  el("ul.limits", {}, ["Quality control: outlier samples are flagged and retained. Every comparison that includes some also has results without them. Intersections use all retained samples.",
     "Confidence intervals are not adjusted for multiple testing.",
-    "Gene set test: CAMERA on the ratio of fold change to standard error, with an assumed inter-gene correlation of 0.01. FDR over the comparisons shown. A set taken from one of these studies is not independent of that study.",
+    "Sample heatmap: log2 CPM of a sample minus the mean log2 CPM of its controls, from the same study, cell type, stage and treatment. Controls of the same batch are used if there are at least two. Flagged controls count unless flagged samples are left out. With few controls, this reference is uncertain.",
     "Intersections: the number expected by chance is the mean overlap of random lists of the same sizes, drawn from the genes measured in all chosen comparisons. No p-value is given, because co-expressed genes are not independent. List sizes depend on sample number and sequencing depth.",
     "UMAPs: untreated libraries without predicted doublets. Larger libraries were randomly downsampled to the same number of cells."].map(t => el("li", {}, t))),
   el("p", {}, el("a", { href: "#download" }, "Download the data")),
@@ -868,7 +924,7 @@ box.addEventListener("blur", () => show(false));
 $("#search").addEventListener("submit", e => { e.preventDefault(); const q = box.value.trim(); if (!upper || !q) return; if (at >= 0 && !list.hidden) return go(+list.querySelectorAll("[role=option]")[at].id.slice(7)); const i = find(q); i === null ? offer(q, true) : go(i); });
 
 /* ---------- routes ---------- */
-let routed = false;
+let routed = false; const searching = $("#search");
 /* Going back lands where the reader was; following a link starts at the top. */
 history.scrollRestoration = "manual";
 const places = new Map(); let turns = 0, was = "", followed = false, target = "";
@@ -883,18 +939,19 @@ const route = async () => {
   else if (kind === "dataset") { const d = A.datasets.find(x => slug(x.id) === rest); if (d) { page = () => datasetPage(d); title = d.title; } }
   else if (kind === "result") { const n = A.contrasts.findIndex(c => slug(c.id) === rest); if (n >= 0) { page = () => resultPage(n); title = A.contrasts[n].title; } }
   else if (kind === "compare" && rest && A.contrasts.length) page = () => intersections(rest);
-  else if (kind === "list") { page = () => listPage(rest); title = "Multi-gene comparison"; }
-  else if (!A.contrasts.length && ["compare", "test"].includes(h)) page = async () => [el("h1", {}, "No comparison available"), el("p", {}, "This section has no comparison yet.")];
-  else page = { home, datasets, compare: intersections, cells, quality: qualityPage, about, test: testPage, download: downloadPage }[h];
-  title ||= { datasets: "Datasets", compare: "Intersections of gene lists", cells: "Single-cell RNA-seq", quality: "Quality control", about: "Methods", test: "Gene set test", download: "Download" }[kind] || "";
-  const part = { gene: "home", list: "home", test: "home", download: "datasets", dataset: "datasets", result: "datasets" }[kind] || h;
+  else if (kind === "list" || kind === "test") { page = () => listPage(kind === "list" ? rest : ""); title = "Multi-gene comparison"; }
+  else if (kind === "heatmap") { page = () => heatPage(rest); title = "Sample heatmap"; }
+  else if (!A.contrasts.length && h === "compare") page = async () => [el("h1", {}, "No comparison available"), el("p", {}, "This section has no comparison yet.")];
+  else page = { home, datasets, compare: intersections, cells, quality: qualityPage, about, download: downloadPage }[h];
+  title ||= { datasets: "Datasets", compare: "Intersections of gene lists", cells: "Single-cell RNA-seq", quality: "Quality control", about: "Methods", download: "Download" }[kind] || "";
+  const part = { gene: "home", heatmap: "list", download: "datasets", dataset: "datasets", result: "datasets" }[kind] || h;
   document.querySelectorAll("nav a").forEach(a => a.hash === here(part) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  document.title = title ? `${title}, ${A.title}` : A.title;
+  $("#by").hidden = !A.made_by || h === "home"; document.title = title ? `${title}, ${A.title}` : A.title;
   const late = setTimeout(() => main.replaceChildren(el("p.wait", {}, "Loading")), 250);
   let content; try { content = page ? await page() : [el("h1", {}, "Nothing here"), el("p", {}, "This gene or page is not in the atlas. Search another gene above.")]; }
   catch (e) { content = [el("h1", {}, "This page did not load"), el("p", {}, "Check your connection, then reload."), el("p.note", {}, String(e.message || e))]; }
   clearTimeout(late); if (turn !== turns) return;
-  main.replaceChildren(...content.flat(9).filter(Boolean));
+  main.replaceChildren(...content.flat(9).filter(Boolean)); ($("#search-here") || $("header")).append(searching);
   if (view) $("h1", main)?.after(el("div.bar.share", { role: "group", "aria-label": "Share" }, copy("Copy link to this view", viewLink, "copy-link"), view.text && copy("Copy as text for an AI assistant", view.text, "copy-text")));
   if (borrowed().length) $("h1", main)?.after(el("p.flag.lent", {}, `Settings from the link you opened: ${borrowed().map(k => BORROWED[k](S[k])).join(", ")}. `, el("button", { type: "button", onclick: () => { for (const k of borrowed()) S[k] = mine[k]; mine = {}; lent = {}; history.replaceState(null, "", "#" + Evidence.unpack(decodeURIComponent(location.hash.slice(1)))[0]); route(); } }, "Use your own settings")));
   if (routed) main.focus({ preventScroll: true }); routed = true; was = location.hash;
@@ -909,7 +966,7 @@ const enter = async key => { const was = section; section = key; let got; try { 
   [A, genes] = got; upper = genes.map(x => x.toUpperCase()); species = A.species; pair[0] = pair[1] = null; picks.length = 0; box.value = ""; box.placeholder = `Search a gene, for example ${cased("SOX2")}`;
   document.querySelectorAll("header a").forEach(a => { a.dataset.to ??= a.hash.slice(1); a.setAttribute("href", here(a.dataset.to)); });
   const menu = $("#species"); menu.hidden = species.length < 2; fill(menu, species.map(x => el("a", { to: cross(x.key, "home"), "aria-current": x.key === key ? "true" : null }, x.name)));
-  const p = $("#private"); p.hidden = !A.private_build; p.textContent = `Private preview with unpublished results${A.private.length ? ` and data that are not public yet (${A.private.join(", ")})` : ""}. Please do not share.`; const by = $("#by"); by.textContent = A.made_by || ""; by.hidden = !A.made_by; };
+  const p = $("#private"); p.hidden = !A.private_build; p.textContent = `Private preview with unpublished results${A.private.length ? ` and data that are not public yet (${A.private.join(", ")})` : ""}. Please do not share.`; const by = $("#by"); by.textContent = A.made_by ? credit() + "." : ""; by.hidden = !A.made_by; $("#brand").textContent = A.title; };
 enter("").then(() => {
   addEventListener("hashchange", route); return route(); })
   .catch(e => main.replaceChildren(el("h1", {}, "The atlas did not load"), el("p", {}, "Check your connection, then reload."), el("p.note", {}, String(e.message || e))));
