@@ -152,3 +152,4 @@ canvas.upset{width:100%;display:block;cursor:pointer}.lineKey.chance{width:20px;
 .ramp.both{background:linear-gradient(90deg,var(--low),var(--mid),var(--high))}.key.square{border-radius:2px;background:var(--ink)}
 .vignettes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 24px;max-width:860px;margin:8px 0 12px}.vignettes a{color:var(--ink);text-decoration:none}.vignettes canvas{height:150px;border:1px solid var(--line);border-radius:10px;padding:0;pointer-events:none}.vignettes b,.vignettes small{display:block}.vignettes b{margin-top:6px;font-size:15px}.vignettes small{color:var(--soft);font-size:13px;line-height:1.35}.vignettes a:hover b{color:var(--link);text-decoration:underline}
 @media(max-width:640px){.vignettes{gap:10px}.vignettes canvas{height:92px}.vignettes b{font-size:13.5px}.vignettes small{font-size:12px}}
+.scroll.inset{max-height:420px;overflow:auto;max-width:640px}.sets td.w{max-width:460px}
