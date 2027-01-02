@@ -10,6 +10,8 @@ const Evidence = (() => {
   const cased = (A, g) => mouse(A) ? g[0] + g.slice(1).toLowerCase() : g;
   /* The gene lost in the mutant samples of a comparison. */
   const lost = c => { const g = (c.perturbed || "").toUpperCase(); return g === "KMT2D" || g === "KDM6A" ? g : g.includes("KDM6B") ? "KDM6B" : "UTY"; };
+  /* UTY and KDM6B are knocked out in some studies of KDM6A. */
+  const related = c => { const g = (c.perturbed || "").toUpperCase().match(/UTY|KDM6B/)?.[0]; return g ? `${g} is a gene related to KDM6A, not a known Kabuki syndrome gene.` : ""; };
   /* `strict` everywhere: the results without the samples that quality control flagged. Only comparisons with such samples have them. */
   const without = (c, strict) => strict && c.both, tested = (c, strict) => without(c, strict) ? c.replicated_unflagged : c.replicated;
   const size = (c, strict) => without(c, strict) ? [c.cases_unflagged, c.controls_unflagged] : [c.cases, c.controls];
@@ -110,6 +112,6 @@ const Evidence = (() => {
       mouse(A) && "- FDR: for cell types, p-values are adjusted over all cell types tested in the same age group, so an interval that excludes 0 can come with a high FDR.", f.mine.length && `- ${MARK} The gene of this page is the one mutated in this comparison.`,
       `- ${mouse(A) ? "Mouse" : "Human"} data only. ${mouse(A) ? "Human" : "Mouse"} results are kept apart.`, ...remarks(A, f.shown.map(x => x.c.dataset)), "", "SOURCES", ...sourceOf(A, f.shown.map(x => x.c.dataset))].filter(l => typeof l === "string").join("\n"); };
   const data = (A, x) => A.datasets.find(d => d.id === x.c.dataset);
-  return { slug, fc, pv, count, cased, lost, size, versus, tested, flags, kinship, cultured, bySystem, pack, unpack, geneState, gene, sentence, origins, cautions, brief, agree, consistency, testable, own, marked, MARK, sexed, remarks, mrna, former, about, table, result, interval, sourceOf, text };
+  return { slug, fc, pv, count, cased, lost, related, size, versus, tested, flags, kinship, cultured, bySystem, pack, unpack, geneState, gene, sentence, origins, cautions, brief, agree, consistency, testable, own, marked, MARK, sexed, remarks, mrna, former, about, table, result, interval, sourceOf, text };
 })();
 if (typeof module === "object") module.exports = Evidence;

@@ -74,7 +74,6 @@ const take = () => {
   const share = v => v > 0 && v <= 1 ? v : null, n = { fdr: share(askedNumber("fdr")), lfc: askedNumber("lfc"), raw: askedNumber("raw") }; for (const k in n) if (n[k] !== null) S[k] = n[k];
   if (given.has("samples")) S.strict = asked("samples") === "unflagged"; if (given.has("replicated")) S.rep = asked("replicated") === "yes"; if (given.has("show")) S.show = given.get("show").filter(g => ["KMT2D", "KDM6A", "UTY", "KDM6B"].includes(g));
   if (given.has("mark")) S.gene = genes[askedGenes("mark")[0]] ?? null; if (given.has("label")) LOOK.genes = askedGenes("label").map(i => genes[i]); if (askedNumber("auto") !== null) LOOK.auto = askedNumber("auto");
-  if (given.has("split")) apart = asked("split") === "yes";
   if (given.has("lists")) { SET.how = asked("lists") === "top" ? "top" : "fdr"; SET.auto = false; SET.chosen = true; } if (askedNumber("top")) SET.top = askedNumber("top"); if (askedNumber("count") !== null) SET.low = askedNumber("count");
   if (given.has("exact")) SET.exact = asked("exact") === "yes"; if (given.has("single")) SET.single = asked("single") === "yes"; };
 /* The public address of this atlas, if the build knows it, else wherever it is open now. */
@@ -239,7 +238,7 @@ const copy = (text, make, id) => el("button", { type: "button", id, onclick: asy
 const limits = list => list?.length ? el("ul.limits", {}, list.map(l => el("li", {}, l))) : null;
 
 /* Which models are shown: on the gene page and in the table of several genes. */
-const models = redraw => el("div.bar", {}, el("div.chips", { role: "group", "aria-label": "Perturbed gene" }, [["KMT2D", "KMT2D mutated"], ["KDM6A", "KDM6A mutated"], ["UTY", "UTY knockout"], ["KDM6B", "KDM6B knockout, with or without KDM6A"]].filter(([k]) => A.contrasts.some(c => lost(c) === k)).map(([k, t]) =>
+const models = redraw => el("div.bar", {}, el("div.chips", { role: "group", "aria-label": "Perturbed gene" }, [["KMT2D", "KMT2D mutated"], ["KDM6A", "KDM6A mutated"], ["UTY", "UTY knockout (related gene)"], ["KDM6B", "KDM6B knockout, with or without KDM6A (related gene)"]].filter(([k]) => A.contrasts.some(c => lost(c) === k)).map(([k, t]) =>
       chip(t.replace(k, cased(k)), S.show.includes(k), () => { S.show = S.show.includes(k) ? S.show.filter(v => v !== k) : [...S.show, k]; store.set("show", S.show); redraw(); }, `var(--${k})`)),
       chip("Tested comparisons only", S.rep, () => { S.rep = !S.rep; redraw(); })));
 
@@ -287,7 +286,7 @@ const later = make => { const box = el("div.later", {}, el("p.soft", {}, "Loadin
 const mapAt = { id: null };
 /* In which datasets there are expression values, for the text version of the page. */
 const expressed = (shard, name) => { const list = slot => A.datasets.filter(d => shard[slot]?.[d.id]).map(d => d.source), e = list("e"), s = list("s"); return e.length || s.length ? `Expression values of ${name} are on the page, without a test: ${[e.length && `by sample in ${e.join(", ")}`, s.length && `by cell type (pseudobulk) in ${s.join(", ")}`].filter(Boolean).join("; ")}.` : ""; };
-const spotSection = async i => { const have = A.datasets.filter(d => d.cells_by_gene), box = el("div"), draw = async () => { mapAt.id = id; fill(box, origin(data(id)), layout(draw, data(id)), await painted(id, [i], "")); }; let id = (have.find(d => d.id === (askedSet("map", have) ?? store.get("map-set"))) || have[0]).id; await draw();
+const spotSection = async i => { const have = A.datasets.filter(d => d.cells_by_gene), box = el("div"), draw = async () => { mapAt.id = id; fill(box, origin(data(id)), hasFlag(data(id)) && el("div.bar", {}, quality(draw)), await painted(id, [i], "")); }; let id = (have.find(d => d.id === (askedSet("map", have) ?? store.get("map-set"))) || have[0]).id; await draw();
   return [el("div.bar", {}, choice("map-set", "Dataset", have.map(d => [d.id, `${d.title} (${d.source})`]), id, v => { id = v; store.set("map-set", v); draw(); }, ".wide")), box]; };
 /* One row per system that shares no donor and no line with another. Nothing is averaged across systems. */
 const agreement = ({ systems: parts }, name) => {
@@ -300,7 +299,7 @@ const agreement = ({ systems: parts }, name) => {
     el("p.note", {}, "One dot per comparison. Open: not tested. Dashed line: range of comparisons that " + kinship() + ".")]; };
 const genePage = async i => {
   const shard = (await get(`${base()}gene/${i % A.shards}.json.gz`))[i], name = genes[i], at = {}; Object.assign(mapAt, { id: null });
-  view = () => [...(A.contrasts.length ? Evidence.geneState(S) : []), ["bulk", at["bulk-set"]], ["cell", at["cell-set"]], ["map", mapAt.id], ["split", mapAt.id ? apart : null]];
+  view = () => [...(A.contrasts.length ? Evidence.geneState(S) : []), ["bulk", at["bulk-set"]], ["cell", at["cell-set"]], ["map", mapAt.id]];
   if (A.contrasts.length) view.text = () => Evidence.text(A, Evidence.gene(A, name, shard, S), viewLink(), [expressed(shard, name)].filter(Boolean));
   const hold = el("div"), again = [], draw = () => { const y = scrollY; again.forEach(f => f()); fill(hold, A.contrasts.length ? forest(shard, draw, name) : el("p.lead", {}, "No tested comparison here. Expression by cell type is below.")); scrollTo(0, y); }; draw();
   const pick = (all, slot, render, id) => { const have = all.filter(d => shard[slot][d.id]); if (!have.length) return el("p.soft", {}, "Not measured.");
@@ -319,11 +318,9 @@ const genePage = async i => {
 const mix = (a, b, t) => { const p = c => c.match(/[\d.]+/g).slice(0, 3).map(Number), x = p(a), y = p(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join()})`; };
 /* The frame of a map: as wide as the cells reach, and no higher. */
 const frame = (m, pad = 6) => { let lo = 1, hi = 0; for (const y of m.y) { if (y < lo) lo = y; if (y > hi) hi = y; } const a = 1 - hi - 0.02, b = 1 - lo + 0.02; return { pad: [pad, pad, pad, pad], domain: [-0.01, 1.01, a, b], height: w => (w - 2 * pad) * (b - a) / 1.02 + 2 * pad }; };
-let apart = store.get("apart", false);
-const layout = (redraw, d) => el("div.bar", {}, hasFlag(d) && quality(redraw), el("div.chips", { role: "group", "aria-label": "Split of the UMAP" }, [[false, "Combined"], [true, "Split by genotype"]].map(([k, t]) => chip(t, apart === k, () => { apart = k; store.set("apart", k); redraw(); }))));
-/* The cells of a map by group: everything, or control and mutant. */
-const groups = (d, m, stage) => (apart ? ["control", "case"] : ["all"]).map(cond => { const s = d.samples, own = m.mixed.filter(j => !(S.strict && flagOf(d, m.l[j])) && (cond === "all" || s.condition[m.l[j]] === cond) && (!stage || s.stage[m.l[j]] === stage));
-  return { cond, own, name: cond === "all" ? "All cells" : cond === "control" ? "Control" : mutant(d), libs: new Set(own.map(j => m.l[j])).size, pts: own.map(j => [m.x[j], 1 - m.y[j], j]) }; });
+/* The cells of a map by group, control and mutant. A group without cells at this stage is left out. */
+const groups = (d, m, stage) => ["control", "case"].map(cond => { const s = d.samples, own = m.mixed.filter(j => !(S.strict && flagOf(d, m.l[j])) && s.condition[m.l[j]] === cond && (!stage || s.stage[m.l[j]] === stage));
+  return { cond, own, name: cond === "control" ? "Control" : mutant(d), libs: new Set(own.map(j => m.l[j])).size, pts: own.map(j => [m.x[j], 1 - m.y[j], j]) }; }).filter(g => g.own.length);
 /* One map, its cells in an order that belongs to no library, so that none is always painted on top. */
 const mapOf = async id => { const m = await get(`${base()}cells/${id}.json.gz`); if (!m.mixed && m.x) { m.x = m.x.map(v => v / m.grid); m.y = m.y.map(v => v / m.grid); m.mixed = m.x.map((_, j) => j); let seed = 1; for (let j = m.mixed.length - 1; j > 0; j--) { seed = seed * 48271 % 2147483647; const k = seed % (j + 1); [m.mixed[j], m.mixed[k]] = [m.mixed[k], m.mixed[j]]; } } return m; };
 /* Radius of a cell: smaller where there are more of them. */
@@ -335,7 +332,7 @@ const everyCell = (m, g, tone, only = null) => { const names = classNames(m); re
     c.globalAlpha = 1; if (LOOK.names) writeNames(c, X, Y, names.filter(n => only === null || only === n[4])); } }); };
 /* Every cell coloured by one gene. Cells with more of it are painted last, so they are never hidden. */
 const byGene = (m, g, i, { top, shade }) => { const names = classNames(m), piles = Array.from({ length: m.genes.steps + 1 }, () => []); for (const p of g.pts) piles[shade[p[2]]].push(p); const seen = g.pts.length - piles[0].length;
-  return el("div", {}, el("h3", {}, `${genes[i]}${apart ? ", " + g.name.toLowerCase().replace(/kmt2d|kdm6a|kdm6b|uty/g, w => cased(w.toUpperCase())) : ""}`), el("small.soft", {}, `detected in ${g.pts.length ? (100 * seen / g.pts.length).toFixed(seen / g.pts.length < 0.1 ? 1 : 0) : 0}% of ${count(g.pts.length, "cell")}`),
+  return el("div", {}, el("h3", {}, `${genes[i]}, ${g.name.toLowerCase().replace(/kmt2d|kdm6a|kdm6b|uty/g, w => cased(w.toUpperCase()))}`), el("small.soft", {}, `detected in ${g.pts.length ? (100 * seen / g.pts.length).toFixed(seen / g.pts.length < 0.1 ? 1 : 0) : 0}% of ${count(g.pts.length, "cell")}`),
     scatter({ ...frame(m), points: () => g.pts, labels: { bare: true, aria: `${genes[i]} in each cell, ${g.name}: detected in ${seen} of ${g.pts.length}` },
       onread: p => { const k = shade[p[2]]; return [el("b", {}, k ? `${genes[i]}: about ${(k / m.genes.steps * top).toFixed(1)}` : `${genes[i]}: not detected`), `${cellName(m.classes[m.c[p[2]]])}, ${m.libraries[m.l[p[2]]]}`]; },
       draw: (c, X, Y, W) => { const w = speck(W, g.pts.length), r = [0, 1, 2].map(v => css(`var(--r${v})`)), high = LOOK.high && css(LOOK.high); piles.forEach((pile, k) => { const t = k / m.genes.steps; c.fillStyle = !k ? r[0] : high ? mix(r[0], high, 0.15 + 0.85 * t) : t < 0.5 ? mix(r[0], r[1], t * 2) : mix(r[1], r[2], t * 2 - 1); dots(c, pile.map(p => [X(p[0]), Y(p[1])]), w); }); if (LOOK.names) writeNames(c, X, Y, names); } }),
@@ -343,7 +340,7 @@ const byGene = (m, g, i, { top, shade }) => { const names = classNames(m), piles
 const painted = async (id, list, stage) => { const d = data(id), m = await mapOf(id), found = await Promise.all(list.map(i => inCells(id, m, i))), have = list.map((i, k) => [i, found[k]]).filter(o => o[1]), none = list.filter((_, k) => !found[k]), absent = none.length ? el("p.soft", {}, `Detected in fewer than 0.5% of the cells shown: ${none.map(i => genes[i]).join(", ")}.`) : null;
   if (!have.length) return absent; const sides = groups(d, m, stage), tone = classTone(m), box = el("div"), again = () => box.querySelectorAll("canvas").forEach(c => c.repaint());
   const draw = () => fill(box, absent, figure(`${have.map(([i]) => genes[i]).join(", ")} expression per cell`, from(d), { tools: [tool.number("map-dot", "Dot size", "dot", 0.25, again, 4), tool.tone("map-high", "Colour of high expression", "high", draw, "#0e3d7e"), tool.tick("map-names", "Cell type labels", "names", again)] },
-    el("div.two.even.maps", {}, apart ? null : el("div", {}, el("h3", {}, "Cell types"), el("small.soft", {}, `${count(sides[0].own.length, "cell")}, ${count(sides[0].libs, "library", "libraries")}`), everyCell(m, sides[0], tone)), have.flatMap(([i, v]) => sides.map(g => byGene(m, g, i, v))))),
+    el("div.two.even.maps", {}, have.flatMap(([i, v]) => sides.map(g => byGene(m, g, i, v))))),
     el("p.note", {}, "Colour: ln(1 + counts per 10,000)."));
   draw(); return box; };
 
@@ -704,7 +701,7 @@ const resultPage = async n => {
   };
   await draw();
   return [el("p.note", {}, el("a", { href: "#dataset-" + slug(d.id) }, d.title)), el("h1", {}, c.title),
-    el("p", {}, groups, ". ", c.warning && `QC note: ${c.warning}. `, el("a", { href: "#compare-" + withKin(n).map(k => slug(A.contrasts[k].id)).join("---") }, "Compare gene lists"), A.enriched?.includes(n) && [" · ", el("a", { href: "#enrichment-" + slug(c.id) }, "Gene set enrichment")]), c.note && el("p.flag", {}, c.note), origin(d), box,
+    el("p", {}, groups, ". ", c.warning && `QC note: ${c.warning}. `, Evidence.related(c) && `${Evidence.related(c)} `, el("a", { href: "#compare-" + withKin(n).map(k => slug(A.contrasts[k].id)).join("---") }, "Compare gene lists"), A.enriched?.includes(n) && [" · ", el("a", { href: "#enrichment-" + slug(c.id) }, "Gene set enrichment")]), c.note && el("p.flag", {}, c.note), origin(d), box,
     d.limits && el("details", { open: true }, el("summary", {}, "Notes"), limits(d.limits))];
 };
 
@@ -856,7 +853,7 @@ const PAINT_MOST = 6;
 const cells = async () => {
   const have = A.datasets.filter(d => d.profile_columns); if (!have.length) return [el("h1", {}, "Single-cell RNA-seq"), el("p", {}, "This build contains no single-cell dataset.")];
   let id = have.find(d => d.id === (askedSet("map", have) ?? store.get("map-set")))?.id || have[0].id, only = null, stage = "", panels = (asked("panels") ?? (store.get("map-view") === "single" ? "yes" : "no")) === "yes" ? "single" : "cells", paint = given.size ? (askedGenes("gene") || []).slice(0, PAINT_MOST) : store.get("paint", []).map(find).filter(i => i !== null), say = "", first = true, named = "";
-  view = () => [["map", id], ["stage", stage], ["panels", paint.length ? null : panels === "single"], ["type", paint.length ? null : named], ["split", apart], ["samples", hasFlag(data(id)) ? VERSIONS[S.strict ? 1 : 0][0] : null], ...paint.map(i => ["gene", genes[i]])];
+  view = () => [["map", id], ["stage", stage], ["panels", paint.length ? null : panels === "single"], ["type", paint.length ? null : named], ["samples", hasFlag(data(id)) ? VERSIONS[S.strict ? 1 : 0][0] : null], ...paint.map(i => ["gene", genes[i]])];
   const box = el("div");
   const draw = async () => {
     const d = data(id), m = await mapOf(id), s = d.samples, K = m.classes, stages = [...new Set(m.l?.map(l => s.stage[l]))].sort(), tone = classTone(m), again = () => box.querySelectorAll("canvas").forEach(c => c.repaint());
@@ -865,7 +862,7 @@ const cells = async () => {
     const names = classNames(m), sides = m.x ? groups(d, m, stage) : [], many = K.length > 9;
     const side = g => el("div", {}, el("h3", {}, g.name), el("small.soft", {}, `${count(g.own.length, "cell")}, ${count(g.libs, "library", "libraries")}`), everyCell(m, g, tone, only));
     /* One small map per class and group: that class in colour, every other cell in grey. */
-    const single = k => el("div", {}, el("h3", {}, el("i.key", { style: { "--k": tone(k) } }), " ", cellName(K[k])), el("div" + (apart ? ".pairs" : ""), {}, sides.map(g => { const mine = g.pts.filter(p => m.c[p[2]] === k);
+    const single = k => el("div", {}, el("h3", {}, el("i.key", { style: { "--k": tone(k) } }), " ", cellName(K[k])), el("div.pairs", {}, sides.map(g => { const mine = g.pts.filter(p => m.c[p[2]] === k);
       return el("div", {}, scatter({ ...frame(m, 2), points: () => mine, labels: { bare: true, aria: `${cellName(K[k])}, ${g.name}` }, onread: p => [el("b", {}, cellName(K[k])), m.libraries[m.l[p[2]]]],
         draw: (c, X, Y, W) => { const r = speck(W, g.own.length), at = p => [X(p[0]), Y(p[1])]; c.globalAlpha = 1; c.fillStyle = css("var(--line)"); dots(c, g.pts.filter(p => m.c[p[2]] !== k).map(at), r); c.globalAlpha = 0.9; c.fillStyle = css(tone(k)); dots(c, mine.map(at), r); c.globalAlpha = 1; } }),
         el("small.soft", {}, `${g.name}: ${g.own.length ? (100 * mine.length / g.own.length).toFixed(1) : 0}%`)); })));
@@ -878,9 +875,9 @@ const cells = async () => {
       el("div.bar", {}, choice("map-set", "Dataset", have.map(h => [h.id, `${h.title} (${h.source})`]), id, v => { id = v; only = null; stage = ""; store.set("map-set", v); draw(); }, ".wide"), stages.length > 1 && choice("stage", "Stage", [["", "All stages"], ...stages.map(t => [t, t.replace(/^D/, "Day ")])], stage, v => { stage = v; draw(); })),
       el("p", {}, d.summary), origin(d),
       d.cells_by_gene && el("form.bar", { onsubmit: e => { e.preventDefault(); colourBy(typed.value); } }, el("label.wide", { for: "paint" }, `Colour by gene expression (up to ${PAINT_MOST} genes)`, typed), el("button", {}, "Show expression"), paint.length ? el("button", { type: "button", onclick: () => colourBy("") }, "Show cell types") : null), say && el("p.flag", { role: "status" }, say),
-      m.x && [layout(draw, d), !paint.length && el("div.bar", {}, el("div.chips", { role: "group", "aria-label": "View" }, [["cells", "All cell types"], ["single", "One panel per cell type"]].map(([k, t]) => chip(t, panels === k, () => { panels = k; store.set("map-view", k); draw(); })))),
+      m.x && [hasFlag(d) && el("div.bar", {}, quality(draw)), !paint.length && el("div.bar", {}, el("div.chips", { role: "group", "aria-label": "View" }, [["cells", "All cell types"], ["single", "One panel per cell type"]].map(([k, t]) => chip(t, panels === k, () => { panels = k; store.set("map-view", k); draw(); })))),
         el("div.chips", { role: "group", "aria-label": "Highlight a cell type", hidden: paint.length > 0 || panels === "single" }, K.map((name, k) => chip(cellName(name), only === k, () => { only = only === k ? null : k; draw(); }, tone(k)))),
-        drawn || [panels === "single" ? figure("UMAP, one panel per cell type", from(d), { tools: looks }, el("div.small", {}, K.map((_, k) => single(k)))) : figure(only === null ? "UMAP coloured by cell type" : `${cellName(K[only])} on the UMAP`, from(d), { tools: looks }, el(apart ? "div.two.even.maps" : "div.maps.one", {}, sides.map(side))),
+        drawn || [panels === "single" ? figure("UMAP, one panel per cell type", from(d), { tools: looks }, el("div.small", {}, K.map((_, k) => single(k)))) : figure(only === null ? "UMAP coloured by cell type" : `${cellName(K[only])} on the UMAP`, from(d), { tools: looks }, el("div.two.even.maps", {}, sides.map(side))),
           (panels !== "cells" || many) && el("p.note", {}, panels !== "cells" && "Percentage: proportion of the cells shown.", many && " The least abundant cell types share one dark grey.")],
         el("p.note", {}, `${sides.reduce((n, g) => n + g.own.length, 0).toLocaleString("en")} of ${held.toLocaleString("en")} cells shown, ${drawnFrom.length} untreated libraries. Cell type labels are approximate. `, el("a", { href: "#about" }, "Methods"))],
       el("h2", {}, "Cell type composition by library"), el("p.note", {}, "All cells of each library, not tested."),
@@ -968,7 +965,7 @@ const enrichmentPage = async rest => {
   };
   await draw();
   return [el("p.note", {}, el("a", { href: "#result-" + slug(c.id) }, "Genes of this comparison")), el("h1", {}, "Gene set enrichment"), c.note && el("p.flag", {}, c.note), el("div.bar", {}, byTissue("net-of", "Comparison", n, k => { followed = true; location.hash = here("enrichment-" + slug(A.contrasts[k].id)); }, k => A.enriched.includes(k))),
-    el("p", {}, `${c.title}: ${versus(c)}. `, c.warning && `QC note: ${c.warning}. `), origin(d), box,
+    el("p", {}, `${c.title}: ${versus(c)}. `, c.warning && `QC note: ${c.warning}. `, Evidence.related(c)), origin(d), box,
     el("p.note", {}, "Test: camera (limma), one comparison at a time, GO biological process and Reactome separately. ", el("a", { href: "#about" }, "Methods"), ".")];
 };
 
