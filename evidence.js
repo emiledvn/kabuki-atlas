@@ -12,6 +12,9 @@ const Evidence = (() => {
   const lost = c => { const g = (c.perturbed || "").toUpperCase(); return g === "KMT2D" || g === "KDM6A" ? g : g.includes("KDM6B") ? "KDM6B" : "UTY"; };
   /* UTY and KDM6B are knocked out in some studies of KDM6A. */
   const related = c => { const g = (c.perturbed || "").toUpperCase().match(/UTY|KDM6B/)?.[0]; return g ? `${g} is a gene related to KDM6A, not a known Kabuki syndrome gene.` : ""; };
+  /* A comparison that can also be tested within families: patient against own parent. The default test stays the first one. */
+  const byFamily = (c, strict) => { const f = c.family; if (!f) return ""; const k = without(c, strict) ? 1 : 0, [low, high] = f.exchanged[k];
+    return `The test by family compares ${f.pairs[k]} patients with their own unaffected parent; patients without a parent in the study are left out. Pairs: ${f.source}. Every control is a parent, so differences between generations, such as age, cannot be separated from the mutation in either test; the study gives no ages. With ${f.pairs[k]} pairs, the FDR of the test by family is approximate: the full table in the download has ${f.genes[k]} genes at FDR < 0.05, and ${low} to ${high} are found when patient and parent are exchanged in some families.`; };
   /* `strict` everywhere: the results without the samples that quality control flagged. Only comparisons with such samples have them. */
   const without = (c, strict) => strict && c.both, tested = (c, strict) => without(c, strict) ? c.replicated_unflagged : c.replicated;
   const size = (c, strict) => without(c, strict) ? [c.cases_unflagged, c.controls_unflagged] : [c.cases, c.controls];
@@ -112,6 +115,6 @@ const Evidence = (() => {
       mouse(A) && "- FDR: for cell types, p-values are adjusted over all cell types tested in the same age group, so an interval that excludes 0 can come with a high FDR.", f.mine.length && `- ${MARK} The gene of this page is the one mutated in this comparison.`,
       `- ${mouse(A) ? "Mouse" : "Human"} data only. ${mouse(A) ? "Human" : "Mouse"} results are kept apart.`, ...remarks(A, f.shown.map(x => x.c.dataset)), "", "SOURCES", ...sourceOf(A, f.shown.map(x => x.c.dataset))].filter(l => typeof l === "string").join("\n"); };
   const data = (A, x) => A.datasets.find(d => d.id === x.c.dataset);
-  return { slug, fc, pv, count, cased, lost, related, size, versus, tested, flags, kinship, cultured, bySystem, pack, unpack, geneState, gene, sentence, origins, cautions, brief, agree, consistency, testable, own, marked, MARK, sexed, remarks, mrna, former, about, table, result, interval, sourceOf, text };
+  return { slug, fc, pv, count, cased, lost, related, byFamily, size, versus, tested, flags, kinship, cultured, bySystem, pack, unpack, geneState, gene, sentence, origins, cautions, brief, agree, consistency, testable, own, marked, MARK, sexed, remarks, mrna, former, about, table, result, interval, sourceOf, text };
 })();
 if (typeof module === "object") module.exports = Evidence;
