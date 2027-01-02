@@ -19,7 +19,7 @@ const Evidence = (() => {
   const cultured = c => c.unit === "cultures";
   const lines = (c, strict) => { const [a, b] = without(c, strict) ? [c.case_lines_unflagged ?? c.case_lines, c.control_lines_unflagged ?? c.control_lines] : [c.case_lines, c.control_lines]; return !cultured(c) || !a ? "" : a === 1 && b === 1 ? ", one line per group" : `, from ${count(a, "mutant line")} and ${count(b, "control line")}`; };
   /* What ties the comparisons of one system together. */
-  const kinship = A => mouse(A) ? "come from the same mice or the same study" : "share donors, controls or a parental line";
+  const kinship = A => mouse(A) ? "come from the same mice or the same study" : "share samples, a parental line or a tissue";
   const bySystem = list => { const m = new Map(); list.forEach(o => { const s = o.c.system || o.c.title; m.has(s) ? m.get(s).push(o) : m.set(s, [o]); }); return [...m]; };
 
   /* A link holds the state of its page: after four hyphens, parts of the form name-value with three hyphens between them.
@@ -54,11 +54,11 @@ const Evidence = (() => {
     return { name, o, shown, absent, tested: able, up, down, single, untested: shown.length - able.length - single.length, systems, total: tally(shown), hitSystems: bySystem([...up, ...down]).map(([s]) => s),
       origins: ORIGINS.map(([key, , words]) => ({ words, any: wanted.some(x => origin(x.c) === key), ...tally(shown.filter(x => origin(x.c) === key)) })).filter(x => x.any), mine: shown.filter(x => own(x.c, name)), others: tally(shown.filter(x => !own(x.c, name))), hidden: every.filter(({ c }) => !wanted.some(w => w.c === c)) };
   };
-  /* The systems come first: comparisons of one system are not independent, so their number alone says too much. */
-  const sentence = f => { const { tested, up, down, single, untested, o, total } = f, calls = up.length + down.length, s = n => count(n, "testable independent system");
+  /* The systems come first: comparisons of one system belong together, so their number alone says too much. */
+  const sentence = f => { const { tested, up, down, single, untested, o, total } = f, calls = up.length + down.length, s = n => count(n, "testable system");
     if (!f.shown.length && !f.absent.length) return "No comparison of this section matches the selection.";
-    return [!tested.length ? "This gene was not testable in any of the selected comparisons." : !calls ? `Not differentially expressed at FDR < ${o.fdr} in ${total.able === 1 ? "the one testable independent system" : `any of the ${s(total.able)}`} (${count(tested.length, "tested comparison")}).` :
-      `Differentially expressed at FDR < ${o.fdr} in ${total.able === 1 ? "the one testable independent system" : `${total.found} of ${s(total.able)}`} (${calls} of ${count(tested.length, "tested comparison")}: ${[up.length && `${up.length} up`, down.length && `${down.length} down`].filter(Boolean).join(", ")}).`,
+    return [!tested.length ? "This gene was not testable in any of the selected comparisons." : !calls ? `Not differentially expressed at FDR < ${o.fdr} in ${total.able === 1 ? "the one testable system" : `any of the ${s(total.able)}`} (${count(tested.length, "tested comparison")}).` :
+      `Differentially expressed at FDR < ${o.fdr} in ${total.able === 1 ? "the one testable system" : `${total.found} of ${s(total.able)}`} (${calls} of ${count(tested.length, "tested comparison")}: ${[up.length && `${up.length} up`, down.length && `${down.length} down`].filter(Boolean).join(", ")}).`,
       single.length ? ` ${count(single.length, tested.length ? "more comparison" : "comparison")} not tested: no replicates.` : "",
       untested ? ` ${count(untested, "comparison")} without FDR: outliers or low counts.` : ""].join(""); };
   /* What a reader needs beside the counts, so that they are not taken for more than they are. */
@@ -66,7 +66,7 @@ const Evidence = (() => {
   const origins = f => f.tested.length && f.origins.length ? `${f.origins.map(x => `${x.words}: ${x.tests ? `${x.found} of ${count(x.able, "testable system")}` : "none testable"}`).join(". ")}.` : "";
   const cautions = (A, f) => { const { name, mine, others, tested, up, down } = f, calls = up.length + down.length;
     return [mine.length && `${name} is itself the mutated gene in ${mine.length === f.shown.length ? "all" : mine.length} of these comparisons, marked ${MARK}. Its change there can be the mutation itself and not a response to it.${mine.length < f.shown.length ? ` In the comparisons where another gene is mutated: ${others.tests ? `differentially expressed in ${share(others)}` : "none was testable"}.` : ""}`, mrna(A, name),
-      calls > 1 && f.hitSystems.length === 1 && `${calls === 2 ? "Both" : `All ${calls}`} significant comparisons belong to one system (${f.hitSystems[0]}) and are not independent of each other.`,
+      calls > 1 && f.hitSystems.length === 1 && `${calls === 2 ? "Both" : `All ${calls}`} significant comparisons belong to one system (${f.hitSystems[0]}).`,
       tested.some(x => cultured(x.c)) && `In ${tested.every(x => cultured(x.c)) ? "all" : tested.filter(x => cultured(x.c)).length} of the ${count(tested.length, "tested comparison")}, the replicates are cultures, not separate donors or lines.`,
       mouse(A) && tested.length > 1 && "Cell type comparisons use the same mice as the whole-sample comparison and are not further evidence.",
       sexed(name) && `${name} differs between the sexes. Where mutant and control samples differ in sex, the fold change can reflect sex.`].filter(Boolean); };
@@ -74,9 +74,9 @@ const Evidence = (() => {
   const brief = (A, f) => { const { name, mine, others, shown } = f; return [mine.length && `${MARK} ${name} is the mutated gene in ${mine.length === shown.length ? "all" : mine.length} of these comparisons, so its change there can be the mutation itself.${mine.length < shown.length ? ` Elsewhere: ${others.tests ? `differentially expressed in ${share(others)}` : "not testable"}.` : ""}`,
     mrna(A, name), sexed(name) && `${name} differs between the sexes: check the sex of the samples.`].filter(Boolean); };
   const agree = s => s.able ? `differentially expressed in ${s.found} of ${count(s.able, "testable system")}${s.opposite ? ", in opposite directions" : ""}.` : "no system was testable.";
-  /* How far the independent systems agree, over those that could be tested. Nothing is averaged across them. */
+  /* How far the systems agree, over those that could be tested. Nothing is averaged across them. */
   const consistency = s => { const n = s.able, rest = s.list.length - n, one = n > 1 && ["higher", "lower"].find(k => s[k] === n);
-    return (n ? n === 1 ? `one independent system was testable, and the gene was ${s.found ? "" : "not "}differentially expressed there.` : `differentially expressed in ${s.found} of ${n} testable independent systems${s.opposite ? ", with opposite directions" : ""}. Direction of the fold change in ${n === 2 ? "both" : `these ${n}`}, regardless of significance: ${one ? `${one} in every comparison.` : `higher in ${s.higher}, lower in ${s.lower}, mixed in ${s.mixed}.`} Range of log2 fold changes: ${fc(s.low)} to ${fc(s.high)}.` : "no system was testable.")
+    return (n ? n === 1 ? `one system was testable, and the gene was ${s.found ? "" : "not "}differentially expressed there.` : `differentially expressed in ${s.found} of ${n} testable systems${s.opposite ? ", with opposite directions" : ""}. Direction of the fold change in ${n === 2 ? "both" : `these ${n}`}, regardless of significance: ${one ? `${one} in every comparison.` : `higher in ${s.higher}, lower in ${s.lower}, mixed in ${s.mixed}.`} Range of log2 fold changes: ${fc(s.low)} to ${fc(s.high)}.` : "no system was testable.")
       + (rest ? ` ${count(rest, n ? "more system" : "system")} could not be tested, so only the fold changes are given.` : ""); };
   const mrna = (A, name) => ["KMT2D", "KDM6A", "UTY", "KDM6B"].includes(name.toUpperCase()) ? `The mRNA level of ${name} does not show whether the protein is lost: a mutated allele can still be transcribed.` : "";
 
@@ -102,7 +102,7 @@ const Evidence = (() => {
       "- " + sampled(f.shown.filter(x => x.c.flagged).length, o.strict), ...more.map(m => "- " + m), "",
       "COMPARISONS", rows.length ? table(["comparison", "mutated gene", "system", "groups", "log2 fold change", "95% CI", "FDR", `result at FDR < ${o.fdr}`, "source", "QC note"], rows) : "No result for this gene in the selected comparisons.", "",
       "HOW TO READ THIS", `- Log2 fold change: mutant vs control. +1 is twofold higher in the mutant, −1 twofold lower.`,
-      `- Comparisons of one system ${kinship(A)}. They are not independent, so count systems, not comparisons.`,
+      `- Comparisons of one system ${kinship(A)}. Count systems, not comparisons.`,
       "- There is no estimate across studies: they differ in cell type, protocol and sample size. Please do not average the fold changes.",
       "- Not significant means that these samples did not show a difference, not that there is none. Small groups detect only large changes.",
       "- Comparisons without replicates give a fold change only. They are neither support nor contradiction.",
