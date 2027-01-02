@@ -27,23 +27,28 @@ const sameControl = n => n.id || n.tagName + n.textContent;
 const fill = (box, ...kids) => { const was = document.activeElement, held = was && was !== box && box.contains(was) ? sameControl(was) : null;
   box.replaceChildren(...kids.flat(9).filter(x => x !== null && x !== undefined && x !== false));
   if (held) [...box.querySelectorAll("a,button,input,select,summary,textarea")].find(n => sameControl(n) === held)?.focus({ preventScroll: true }); };
+/* The release of this copy of the code, from its own address. Every file is asked for under it, so that a browser never mixes two releases. */
+const RELEASE = new URL(document.currentScript.src).searchParams.get("v") || "", stamped = path => RELEASE ? `${path}?v=${RELEASE}` : path;
 const cache = new Map(), base = () => section ? `data/${section}/` : "data/";
 /* Large files are stored compressed. Some hosts unpack them on the way, so the first two bytes decide. */
 const unpack = async r => { const raw = await r.arrayBuffer(), head = new Uint8Array(raw, 0, 2); return head[0] === 31 && head[1] === 139 ? new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).json() : JSON.parse(new TextDecoder().decode(raw)); };
 const get = path => {
-  if (!cache.has(path)) cache.set(path, fetch(path).then(r => { if (!r.ok) throw new Error(`${path}: ${r.status}`); return path.endsWith(".gz") ? unpack(r) : r.json(); })
+  if (!cache.has(path)) cache.set(path, fetch(stamped(path)).then(r => { if (!r.ok) throw new Error(`${path}: ${r.status}`); return path.endsWith(".gz") ? unpack(r) : r.json(); })
     .catch(e => { cache.delete(path); throw e; }));
   return cache.get(path);
 };
 /* Every gene in every cell of a map. A file holds many genes behind a header; one gene is two compressed streams (see `pack` in build.py). */
-const bytes = path => { if (!cache.has(path)) cache.set(path, fetch(path).then(r => { if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { cache.delete(path); throw e; })); return cache.get(path); };
+const bytes = path => { if (!cache.has(path)) cache.set(path, fetch(stamped(path)).then(r => { if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { cache.delete(path); throw e; })); return cache.get(path); };
 const inflate = async part => new Uint8Array(await new Response(new Blob([part]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
 const inCells = async (id, m, i) => { const raw = await bytes(`${base()}cells/${id}/${i % m.genes.files}.bin`), size = new DataView(raw).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, size))); let at = 4 + size;
   for (const [g, [top, a, b]] of Object.entries(head).sort((x, y) => x[0] - y[0])) { if (+g !== i) { at += a + b; continue; }
     const [seen, own] = await Promise.all([inflate(raw.slice(at, at + a)), inflate(raw.slice(at + a, at + a + b))]), shade = new Uint8Array(m.x.length); let k = 0;
     for (let j = 0; j < shade.length; j++) if (seen[j >> 3] & (128 >> (j & 7))) shade[j] = own[k++]; return { top, shade }; }
   return null; };
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem("kabuki-" + k)) ?? d; } catch { return d; } },
+/* A kept setting counts only if it has the form of the usual one: an older release, or another site at this address, may have left anything. */
+const fitting = (x, d) => d === undefined ? typeof x === "string" ? x : d : d === null ? typeof x === "number" ? x : d : Array.isArray(d) ? Array.isArray(x) ? x.filter(v => typeof v === "string") : d : typeof d === "object" ? x && typeof x === "object" ? Object.fromEntries(Object.entries(d).map(([k, v]) => [k, fitting(x[k], v)])) : d : typeof x === typeof d && !(typeof x === "number" && !(x >= 0)) ? x : d;
+const store = { get(k, d) { try { return fitting(JSON.parse(localStorage.getItem("kabuki-" + k)), d); } catch { return d; } },
+  clear() { try { Object.keys(localStorage).filter(k => k.startsWith("kabuki-")).forEach(k => localStorage.removeItem(k)); } catch { /* nothing kept */ } },
   set(k, v) { try { localStorage.setItem("kabuki-" + k, JSON.stringify(v)); } catch { /* not available: settings last for this visit */ } } };
 const { slug, fc, pv, count, lost, bySystem } = Evidence;
 const r2 = v => { const t = v.toFixed(2); return t === "-0.00" ? "0.00" : t.replace("-", "−"); };
@@ -186,7 +191,7 @@ const dots = (g, places, r) => { if (g.dots) return g.dots(places, r); const k =
 const mixed = (g, list, r, colour, at) => { const size = Math.max(200, Math.ceil(list.length / 60)); for (let i = 0; i < list.length; i += size) { const by = new Map(); for (const p of list.slice(i, i + size)) { const c = colour(p); if (!by.has(c)) by.set(c, []); by.get(c).push(at(p)); } for (const [c, own] of by) { g.fillStyle = c; dots(g, own, r); } } };
 const dot = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 /* How the reader wants plots to look. Kept in this browser. */
-const LOOK = { genes: [], auto: 12, dot: 1, up: "#ec4647", down: "#6a4ce2", high: "", span: 3, lines: true, names: true, open: false, wide: 0, foot: true, ...store.get("look", {}) }, look = (k, v) => { LOOK[k] = v; store.set("look", LOOK); };
+const LOOK = store.get("look", { genes: [], auto: 12, dot: 1, up: "#ec4647", down: "#6a4ce2", high: "", span: 3, lines: true, names: true, open: false, wide: 0, foot: true }), look = (k, v) => { LOOK[k] = v; store.set("look", LOOK); };
 /* Writes names beside their points. Those the reader asked for always appear, with a line to the point if they had to move; the others only where there is room. */
 const label = (g, W, H, wanted, extra) => { g.font = "600 13px system-ui,sans-serif"; g.textAlign = "left"; g.lineJoin = "round"; const used = wanted.map(([, x, y]) => [x - 5, y - 5, x + 5, y + 5]), ink = css("var(--ink)"), back = css("var(--bg)");
   const hits = b => used.some(u => b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]), box = (x, y, w, dx, dy) => { const left = Math.max(2, Math.min(W - w - 4, dx < 0 ? x + dx - w : x + dx)), low = Math.max(14, Math.min(H - 4, y + dy)); return [left, low - 13, left + w, low + 3]; };
@@ -708,7 +713,7 @@ const resultPage = async n => {
 
 /* ---------- intersections of gene lists ---------- */
 const AT_ONCE = 6, SIDES = [["up", 1, "Upregulated in mutant", "Higher in mutant"], ["down", -1, "Downregulated in mutant", "Lower in mutant"]];
-const SET = { how: "fdr", top: 200, low: null, exact: true, single: false, ...store.get("sets", {}) }, setting = (k, v) => { SET[k] = v; if (k === "how") { SET.auto = false; SET.chosen = true; } store.set("sets", SET); };
+const SET = store.get("lists", { how: "fdr", top: 200, low: null, exact: true, single: false, auto: false, chosen: false }), setting = (k, v) => { SET[k] = v; if (k === "how") { SET.auto = false; SET.chosen = true; } store.set("lists", SET); };
 const picks = [];
 const place = c => c.tissue || c.system;
 const near = n => A.contrasts.map((c, k) => k).filter(k => k !== n && place(A.contrasts[k]) === place(A.contrasts[n]));
@@ -857,7 +862,7 @@ const cells = async () => {
   view = () => [["map", id], ["stage", stage], ["panels", paint.length ? null : panels === "single"], ["type", paint.length ? null : named], ["samples", hasFlag(data(id)) ? VERSIONS[S.strict ? 1 : 0][0] : null], ...paint.map(i => ["gene", genes[i]])];
   const box = el("div");
   const draw = async () => {
-    const d = data(id), m = await mapOf(id), s = d.samples, K = m.classes, stages = [...new Set(m.l?.map(l => s.stage[l]))].sort(), tone = classTone(m), again = () => box.querySelectorAll("canvas").forEach(c => c.repaint());
+    const d = data(id), m = await mapOf(id), s = { stage: d.samples.id.map(() => ""), ...d.samples }, K = m.classes, stages = [...new Set(m.l?.map(l => s.stage[l]))].sort(), tone = classTone(m), again = () => box.querySelectorAll("canvas").forEach(c => c.repaint());
     if (first) { first = false; if (given.has("type")) { const k = K.findIndex(x => slug(x) === asked("type")); only = k < 0 ? null : k; } if (given.has("stage")) stage = stages.find(x => slug(x) === asked("stage")) || ""; }
     if (!stages.includes(stage)) stage = ""; named = only === null ? "" : K[only];
     const names = classNames(m), sides = m.x ? groups(d, m, stage) : [], many = K.length > 9;
@@ -882,7 +887,7 @@ const cells = async () => {
           (panels !== "cells" || many) && el("p.note", {}, panels !== "cells" && "Percentage: proportion of the cells shown.", many && " The least abundant cell types share one dark grey.")],
         el("p.note", {}, `${sides.reduce((n, g) => n + g.own.length, 0).toLocaleString("en")} of ${held.toLocaleString("en")} cells shown, ${drawnFrom.length} untreated libraries. Cell type labels are approximate. `, el("a", { href: "#about" }, "Methods"))],
       el("h2", {}, "Cell type composition by library"), el("p.note", {}, "All cells of each library, not tested."),
-      figure("Cell type composition by library", from(d), mixKey(K, tone), el("div.rows", {}, order.map(i => el("div.row", {}, el("div", {}, el("b", {}, s.condition[i] === "control" ? "Control" : mutant(d), ` ${nice(s.cell_line?.[i] || "")}`.replace(" unknown", "")), el("small", {}, s.id[i].replace(/^scRNA_seq_/, "").replace(/_RNA$/, ""), s.treatment && !["none", ""].includes(s.treatment[i]) ? `, treated: ${nice(s.treatment[i])}` : "", s.stage && s.stage[i] !== "NA" ? `, ${s.stage[i].replace(/^D/, "day ")}` : "", flagOf(d, i) && `, flagged: ${flagOf(d, i)}`)),
+      figure("Cell type composition by library", from(d), mixKey(K, tone), el("div.rows", {}, order.map(i => el("div.row", {}, el("div", {}, el("b", {}, s.condition[i] === "control" ? "Control" : mutant(d), ` ${nice(s.cell_line?.[i] || "")}`.replace(" unknown", "")), el("small", {}, s.id[i].replace(/^scRNA_seq_/, "").replace(/_RNA$/, ""), s.treatment && !["none", ""].includes(s.treatment[i]) ? `, treated: ${nice(s.treatment[i])}` : "", s.stage[i] && s.stage[i] !== "NA" ? `, ${s.stage[i].replace(/^D/, "day ")}` : "", flagOf(d, i) && `, flagged: ${flagOf(d, i)}`)),
         el("div.stack", { role: "img", "aria-label": K.map((n, k) => `${cellName(n)} ${Math.round(100 * m.sizes[i][k] / total[i])}%`).join(", ") }, K.map((n, k) => { const f = 100 * m.sizes[i][k] / total[i]; return f > 0.4 ? el("i", { style: { "--k": tone(k), width: f + "%", opacity: only === null || only === k ? 1 : 0.2 }, onpointerenter: e => { const b = e.currentTarget.getBoundingClientRect(); hint(b.x + b.width / 2, b.y, el("b", {}, `${f.toFixed(0)}% ${cellName(n)}`), `${m.sizes[i][k].toLocaleString("en")} cells`); }, onpointerleave: unhint }) : null; })),
         el("div.num", {}, only === null ? `${total[i].toLocaleString("en")} cells` : `${(100 * m.sizes[i][only] / total[i]).toFixed(1)}% ${cellName(K[only])}`))))),
       d.limits && [el("h2", {}, "Notes"), limits(d.limits)]);
@@ -895,7 +900,7 @@ const cells = async () => {
 const CELL_LABEL = "a cell gets a cell type if at least two of its marker genes are detected. Outside blood and mouse data, one of them must be specific: not expressed in stem cells or, for pluripotent cells, not expressed in neural progenitors. Otherwise the cell is unassigned. In human tissue other than blood, epithelium is recognised only through TFAP2A: it may be missed, and in iPSC cultures about 5% of the cells get this label. Labels are approximate. Differences in proportions between libraries can come from the annotation and are not tested.";
 /* ---------- gene set tests ---------- */
 /* Computed in advance (enrichment.py), one comparison at a time: over-representation with the settings of the neuroectoderm paper, and camera. The map links sets that share genes. */
-const NET = { method: "over", kind: 0, over: { by: "fdr", cut: 0.05 }, camera: { by: "p", cut: 0.05 }, overlap: 0.5, most: 20, merge: 0.7, top: 5, inner: 0, ...store.get("sets", {}) }, METHODS = [["over", "Over-representation"], ["camera", "camera"]], KINDS = ["GO biological process", "Reactome"];
+const NET = store.get("enrichment", { method: "over", kind: 0, over: { by: "fdr", cut: 0.05 }, camera: { by: "p", cut: 0.05 }, overlap: 0.5, most: 20, merge: 0.7, top: 5, inner: 0 }), METHODS = [["over", "Over-representation"], ["camera", "camera"]], KINDS = ["GO biological process", "Reactome"]; if (!METHODS.some(m => m[0] === NET.method)) NET.method = "over"; if (!KINDS[NET.kind]) NET.kind = 0;
 const setUrl = id => id.startsWith("GO:") ? "https://amigo.geneontology.org/amigo/term/" + id : "https://reactome.org/content/detail/" + id;
 const geneSets = async () => { const s = await get(base() + "sets.json.gz"); s.genes ??= s.g.map(steps => { let at = 0; return steps.map(v => at += v); }); return s; };
 /* Groups of sets joined by enough shared genes, each laid out by itself: linked sets attract, all others repel. Same input, same picture. */
@@ -960,7 +965,7 @@ const enrichmentPage = async rest => {
   const given = A.contrasts.findIndex(c => slug(c.id) === rest), n = A.enriched.includes(given) ? given : A.enriched.find(k => A.contrasts[k].id === A.enriched_first) ?? A.enriched[0], c = A.contrasts[n], d = data(c.dataset), all = await geneSets(), box = el("div"), inside = el("div", { tabindex: -1 }); let text = "", limit = 25, opened = null;
   if (KINDS[["go", "reactome"].indexOf(asked("sets"))]) NET.kind = ["go", "reactome"].indexOf(asked("sets")); if (METHODS.some(m => m[0] === asked("method"))) NET.method = asked("method"); if (["p", "fdr"].includes(asked("by"))) NET[NET.method].by = asked("by"); if (askedNumber("cut") !== null) NET[NET.method].cut = askedNumber("cut"); for (const k of ["overlap", "most", "merge", "top"]) if (askedNumber(k) !== null) NET[k] = askedNumber(k);
   view = () => [["method", NET.method], ["sets", ["go", "reactome"][NET.kind]], ["by", NET[NET.method].by], ["cut", NET[NET.method].cut], ["top", NET.method === "over" ? NET.top : null], ["overlap", NET.overlap], ["most", NET.most], ["merge", NET.merge], ["samples", c.both ? VERSIONS[S.strict ? 1 : 0][0] : null]];
-  const set = (k, v) => { ["by", "cut"].includes(k) ? NET[NET.method][k] = v : NET[k] = v; store.set("sets", NET); draw(); };
+  const set = (k, v) => { ["by", "cut"].includes(k) ? NET[NET.method][k] = v : NET[k] = v; store.set("enrichment", NET); draw(); };
   const draw = async () => {
     const chosen = c.both && c.replicated_unflagged && S.strict, over = NET.method === "over", { by, cut } = NET[NET.method], [t, r] = await Promise.all([get(`${base()}${over ? "over" : "enrichment"}/${n}${chosen ? "-unflagged" : ""}.json.gz`), load(n, chosen)]), own = t.s.map((_, j) => j).filter(j => all.c[t.s[j]] === NET.kind), at = new Map(r.g.map((g, j) => [g, j]));
     const name = j => all.name[t.s[j]], genesOf = j => all.genes[t.s[j]].filter(g => at.has(g)), way = j => t.d[j] > 0 ? "higher in mutant" : "lower in mutant", passes = own.filter(j => t.q[j] < 0.05).length, below = own.filter(j => t.p[j] < 0.05).length, sets = v => `${v.toLocaleString("en")} ${v === 1 ? "set" : "sets"}`;
@@ -989,7 +994,7 @@ const enrichmentPage = async rest => {
         chart ? figure(`${c.title}: ${KINDS[NET.kind]}, over-representation, ${rule}`, from(d), { tools: [tool.number("net-size", "Dot size", "dot", 0.25, again, 4), tool.tone("net-high", "Higher", "up", draw), tool.tone("net-low", "Lower", "down", draw)] },
           el("div.legend.note", {}, el("span", {}, el("i.key", { style: { "--k": LOOK.up } }), "higher in mutant"), el("span", {}, el("i.key", { style: { "--k": LOOK.down } }), "lower in mutant"), el("span", {}, "number: genes found in the set")), chart) : el("p.soft", {}, `No gene set with ${rule}.`)],
       el("h2", {}, "Enrichment map"), el("div.bar", {}, choice("net-by", "Sets by", [["p", "Unadjusted p"], ["fdr", "FDR"]], by, v => set("by", v)), number("net-cut", "Threshold", cut, 0.01, v => set("cut", v)), number("net-overlap", "Minimum overlap", NET.overlap, 0.05, v => set("overlap", Math.min(1, v) || 0.01)), number("net-most", "Most sets shown", NET.most, 10, v => set("most", Math.max(1, Math.min(200, Math.round(v))))), number("net-merge", "Merge above", NET.merge, 0.05, v => set("merge", Math.max(0.05, v)))),
-      plot ? figure(`${c.title}: ${KINDS[NET.kind]}, ${rule}${by === "p" && !passes ? " (none at FDR < 0.05)" : ""}`, from(d), { tools: [tool.number("net-dot", "Dot size", "dot", 0.25, again, 4), number("net-inner", "More names", NET.inner, 5, v => { NET.inner = Math.round(v); store.set("sets", NET); again(); }), tool.tone("net-up", "Higher", "up", draw), tool.tone("net-down", "Lower", "down", draw)] },
+      plot ? figure(`${c.title}: ${KINDS[NET.kind]}, ${rule}${by === "p" && !passes ? " (none at FDR < 0.05)" : ""}`, from(d), { tools: [tool.number("net-dot", "Dot size", "dot", 0.25, again, 4), number("net-inner", "More names", NET.inner, 5, v => { NET.inner = Math.round(v); store.set("enrichment", NET); again(); }), tool.tone("net-up", "Higher", "up", draw), tool.tone("net-down", "Lower", "down", draw)] },
         el("div.legend.note", {}, el("span", {}, el("i.key", { style: { "--k": LOOK.up } }), "higher in mutant"), el("span", {}, el("i.key", { style: { "--k": LOOK.down } }), "lower in mutant"), passes ? el("span", {}, "outlined: FDR < 0.05") : null, el("span", {}, "dot size: genes in the set"), el("span", {}, `line: shared genes ≥ ${Math.round(NET.overlap * 100)}% of the smaller set`)), plot) : el("p.soft", {}, `No gene set with ${rule}.`),
       plot && el("p.note", {}, `${hit.length > shown.length ? `${shown.length} of ${hit.length.toLocaleString("en")} sets with ${rule}: the lowest p-values, near-identical sets merged. ` : ""}Each group carries the name of its set with the lowest p-value.`),
       inside, el("h2", {}, "All gene sets"), el("div.bar", {}, el("label.wide", { for: "set-filter" }, "Find a gene set", el("input", { id: "set-filter", type: "search", value: text, oninput: e => { text = e.target.value.trim(); limit = 25; rows(); } })), !d.held && saveTable(`${c.id}${chosen ? ".unflagged" : ""}.${over ? "over_representation" : "camera"}.tsv`, "Download this table", tsv)), table);
@@ -1040,6 +1045,12 @@ history.scrollRestoration = "manual";
 const places = new Map(); let turns = 0, was = "", followed = false, target = "";
 addEventListener("scroll", () => { if (was === location.hash) places.set(was, scrollY); }, { passive: true });
 addEventListener("click", e => { if (e.target.closest("a[href^='#']")) followed = !e.target.closest("[data-back]"); }, true);
+/* After a release, a page that is still open or kept by the browser belongs to the one before. It reloads once. */
+const renewed = async () => { if (!RELEASE) return false; try { const now = (await (await fetch("data/release.json", { cache: "no-store" })).json()).release; if (now === RELEASE || sessionStorage.getItem("kabuki-renewed") === now) return false; sessionStorage.setItem("kabuki-renewed", now); location.reload(); return true; } catch { return false; } };
+const failure = e => { view = null; console.error(e); return [el("h1", {}, "This page did not load"), el("p", {}, "Check your connection and reload. If that does not help, reset the settings that this site keeps in your browser."),
+  el("div.bar", {}, el("button", { type: "button", onclick: () => location.reload() }, "Reload"), el("button", { type: "button", onclick: () => { store.clear(); history.replaceState(null, "", "#" + Evidence.unpack(decodeURIComponent(location.hash.slice(1)))[0]); location.reload(); } }, "Reset settings")), el("p.note", {}, String(e?.message || e))]; };
+/* A control that fails says so, instead of leaving the page as it was. */
+addEventListener("unhandledrejection", async e => { if (A && !(await renewed())) main.replaceChildren(...failure(e.reason)); });
 const route = async () => {
   const turn = ++turns, back = followed ? 0 : places.get(location.hash) || 0; followed = false; was = ""; unhint(); const [path, state] = Evidence.unpack(decodeURIComponent(location.hash.slice(1))), full = path || "home", key = species.find(x => x.key && (full === x.key || full.startsWith(x.key + "-")))?.key || ""; if (key !== section) await enter(key);
   given = state; view = null; adopt();
@@ -1060,7 +1071,7 @@ const route = async () => {
   $("#by").hidden = !A.made_by || h === "home"; document.title = title ? `${title}, ${A.title}` : A.title;
   const late = setTimeout(() => main.replaceChildren(el("p.wait", {}, "Loading")), 250);
   let content; try { content = page ? await page() : [el("h1", {}, "Nothing here"), el("p", {}, "This gene or page is not in the atlas. Search another gene above.")]; }
-  catch (e) { content = [el("h1", {}, "This page did not load"), el("p", {}, "Check your connection, then reload."), el("p.note", {}, String(e.message || e))]; }
+  catch (e) { if (await renewed()) return; content = failure(e); }
   clearTimeout(late); if (turn !== turns) return;
   main.replaceChildren(...content.flat(9).filter(Boolean)); ($("#search-here") || $("header")).append(searching);
   if (view) $("h1", main)?.after(el("div.bar.share", { role: "group", "aria-label": "Share" }, copy("Copy link to this view", viewLink, "copy-link"), view.text && copy("Copy as text for an AI assistant", view.text, "copy-text")));
@@ -1081,5 +1092,5 @@ const enter = async key => { const was = section; section = key; let got; try { 
   const p = $("#private"); p.hidden = !A.private_build; p.textContent = `Private preview with unpublished results${A.private.length ? ` and data that are not public yet (${A.private.join(", ")})` : ""}. Please do not share.`; const by = $("#by"); by.textContent = A.made_by ? credit() + "." : ""; by.hidden = !A.made_by; $("#brand").textContent = A.title; };
 enter("").then(() => {
   addEventListener("hashchange", route); return route(); })
-  .catch(e => main.replaceChildren(el("h1", {}, "The atlas did not load"), el("p", {}, "Check your connection, then reload."), el("p.note", {}, String(e.message || e))));
+  .catch(async e => { if (!(await renewed())) main.replaceChildren(...failure(e)); });
 }
